@@ -34,7 +34,7 @@ UOS_BUILD = "5.1.42-9"  # rev 2a87966, bundles Network 10.6.109
 # from one tag. The binary carries its matching image reference compiled in,
 # so pinning the version pins both halves and neither can float. No digest:
 # a unifi-emu release tag is immutable, never rebuilt in place.
-EMU_VERSION = "0.6.0"
+EMU_VERSION = "0.6.1"
 
 SEEDED_DIGEST = "sha256:8c28580d7dc0b1988e1b224a3496adfccdf8f06f44b795082b4271d6c766d349"
 SIM_DIGEST = "sha256:d80a24228de03f9d301dfbb845ebec9d641cff7b9a52645b2c6abd4540cd50a6"
