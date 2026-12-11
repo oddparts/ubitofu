@@ -109,10 +109,10 @@ jobs:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
       # The binary, not gitleaks-action: that action requires a GITLEAKS_LICENSE
-      # for organisation-owned repositories, so on the forge -- where this repo
-      # belongs to infra -- it fails within seconds every time. It passes on the
-      # GitHub mirror only because jamesbraid is a user account. Same invocation
-      # the monorepo's publish gate uses, and no licence on either server.
+      # for organisation-owned repositories, and this repo belongs to one on
+      # both servers (infra on the forge, oddparts on GitHub), so it would fail
+      # within seconds every time. Same invocation the monorepo's publish gate
+      # uses, and no licence on either server.
       - name: Scan for secrets
         env:
           # renovate: datasource=github-releases depName=gitleaks/gitleaks
