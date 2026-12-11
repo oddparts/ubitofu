@@ -13,6 +13,12 @@ Its supported surface is the protocol-1 NDJSON stream on stdout, nothing more.
 Diagnostics and aggregated device logs go to stderr and are evidence only:
 parsing them, or inferring which runtime backed a device, is off-contract.
 
+Both directions of that surface are checked against the JSON Schemas unifi-emu
+publishes with each release, vendored in herder_schema/ from the release
+pins.EMU_VERSION names. A request that breaks its schema is refused before the
+herder starts, and an event that breaks its schema fails the run. Either one
+means this harness and the pinned herder disagree on the contract.
+
 Two mechanics below are load-bearing rather than stylistic:
 
 * stdout and stderr are drained CONTINUOUSLY, by threads, for the whole
@@ -25,6 +31,7 @@ Two mechanics below are load-bearing rather than stylistic:
   kill is a last resort after the stop deadline, and it is reported.
 """
 import contextlib
+import functools
 import json
 import os
 import queue
@@ -35,6 +42,10 @@ import time
 import warnings
 from collections.abc import Iterator
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from jsonschema import Draft202012Validator
 
 from . import pins
 from .support import RunningController, unavailable
@@ -43,6 +54,12 @@ from .support import RunningController, unavailable
 # one is a different contract, not a superset: fields may be added within a
 # version, so unknown fields are ignored, but an unknown version is fatal.
 PROTOCOL_VERSION = 1
+
+# unifi-emu's schemas for the request and each protocol-1 event, copied
+# byte-for-byte from the pinned release (tools/vendor_herder_schema.py).
+SCHEMA_DIR = Path(__file__).parent / "herder_schema"
+REQUEST_SCHEMA = "request"
+EVENT_SCHEMAS = ("started", "ready", "failed", "stopped")
 
 # Where the runner's herder binary and (development builds only) its
 # synthetic device image come from. UNIFI_TEST_*, like every other knob this
@@ -86,6 +103,38 @@ class HerderDevice:
     serial: str
     name: str
     ip: str
+
+
+@functools.cache
+def _validator(name: str) -> Draft202012Validator:
+    schema = json.loads((SCHEMA_DIR / f"{name}.schema.json").read_text())
+    Draft202012Validator.check_schema(schema)
+    return Draft202012Validator(schema)
+
+
+def schema_errors(name: str, document: Any) -> list[str]:
+    """Every way `document` breaks `<name>.schema.json`, one line each.
+
+    Empty when it conforms. Each line leads with the JSON path of the
+    offending value, so a bad field in the third device says so.
+    """
+    errors = sorted(_validator(name).iter_errors(document), key=lambda e: e.json_path)
+    return [f"{error.json_path}: {error.message}" for error in errors]
+
+
+def validate_request(request: dict) -> None:
+    """Refuse a request the pinned herder would reject.
+
+    The herder rejects the same requests, but only once it is running, and
+    as an invalid_request failure whose message is a fixed summary. This
+    names the offending field and starts nothing.
+    """
+    problems = schema_errors(REQUEST_SCHEMA, request)
+    if problems:
+        raise HerderError(
+            f"herder request does not match {REQUEST_SCHEMA}.schema.json from "
+            f"unifi-emu {pins.EMU_VERSION}:\n  " + "\n  ".join(problems)
+        )
 
 
 def _duration(seconds: float) -> str:
@@ -152,6 +201,12 @@ class Herder:
     # --- lifecycle ----------------------------------------------------
 
     def start(self) -> None:
+        validate_request(self._request)
+        # Load every event schema now, on this thread. A load that failed
+        # inside the stdout drain would kill the drain silently, and the run
+        # would look like a herder that never spoke.
+        for name in EVENT_SCHEMAS:
+            _validator(name)
         self._proc = subprocess.Popen(  # noqa: S603 - argv is built, never a shell string
             self._argv,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -267,6 +322,13 @@ class Herder:
                     f"herder wrote non-protocol output on stdout: {payload!r}"
                     f"{self._evidence()}"
                 )
+            if kind == "invalid":
+                line, problems = payload
+                raise HerderError(
+                    f"herder wrote an event that does not match its schema from "
+                    f"unifi-emu {pins.EMU_VERSION}: {line}\n  " + "\n  ".join(problems)
+                    + self._evidence()
+                )
             if kind == "eof":
                 raise HerderError(self._ended_without(want))
             event = payload
@@ -352,6 +414,15 @@ class Herder:
                 # a wait that then finds nothing must explain itself.
                 self._events.put(("other_protocol", event.get("protocol")))
                 continue
+            name = event.get("event")
+            # Unknown fields pass, since the schemas allow them. An event
+            # name with no schema is one added later and is skipped in
+            # _await, so there is nothing to check it against.
+            if name in EVENT_SCHEMAS:
+                problems = schema_errors(name, event)
+                if problems:
+                    self._events.put(("invalid", (line, problems)))
+                    continue
             self._events.put(("event", event))
         self._events.put(("eof", None))
 

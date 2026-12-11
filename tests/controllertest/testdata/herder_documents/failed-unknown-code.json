@@ -1,0 +1,1 @@
+{"protocol": 1, "event": "failed", "run_id": "00000001", "phase": "start", "code": "a_code_added_later", "message": "a failure this driver predates", "cleanup_complete": true, "devices": []}

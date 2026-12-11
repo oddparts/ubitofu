@@ -1,0 +1,1 @@
+{"protocol": 1, "event": "failed", "run_id": "00000001", "phase": "cleanup", "code": "cleanup_failed", "cause": "device_unhealthy", "message": "one or more device containers remain after cleanup", "cleanup_complete": false, "devices": []}

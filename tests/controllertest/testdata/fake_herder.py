@@ -85,6 +85,26 @@ def main() -> None:
         })
         sys.exit(1)
 
+    if mode == "failed-unknown-code":
+        # A code this driver has never heard of, which protocol 1 allows a
+        # later herder to add. It is still a failure.
+        emit({
+            "protocol": 1, "event": "failed", "run_id": run_id, "phase": "start",
+            "code": "brand_new_failure", "message": "a failure added after this driver",
+            "cleanup_complete": True, "devices": [], "detail": "an unknown field",
+        })
+        sys.exit(1)
+
+    if mode == "failed-wrong-phase":
+        # A known code in a phase its schema rules out: a broken event, not
+        # merely a newer one.
+        emit({
+            "protocol": 1, "event": "failed", "run_id": run_id, "phase": "runtime",
+            "code": "network_not_found", "message": "the requested Docker network does not exist",
+            "cleanup_complete": True, "devices": [],
+        })
+        sys.exit(1)
+
     if mode == "chatty":
         # Not an event at all — stdout is the protocol and nothing else.
         sys.stdout.write("starting up, please wait\n")
@@ -108,9 +128,16 @@ def main() -> None:
         sys.stderr.flush()
 
     request = json.loads(sys.stdin.read())
+    devices = identities(request)
+    if mode == "ready-bad-mac":
+        # The pinned herder always reports a MAC lowercase and
+        # colon-separated, so this one breaks the contract.
+        devices[0]["mac"] = devices[0]["mac"].replace(":", "-")
+    if mode == "ready-no-ip":
+        del devices[0]["ip"]
     emit({
         "protocol": 1, "event": "ready", "run_id": run_id,
-        "devices": identities(request),
+        "devices": devices,
         "extra_field": "consumers ignore this",
     })
 

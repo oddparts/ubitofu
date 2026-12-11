@@ -83,6 +83,18 @@ To require the emulated-device cases instead of skipping them, set
 `UNIFI_TEST_REQUIRE=1`, which turns any unavailable required flavor into a
 failure.
 
+The harness checks the request it sends the herder, and every event it reads
+back, against the JSON Schemas from that same unifi-emu release, vendored in
+`tests/controllertest/herder_schema`. When you bump `EMU_VERSION`, re-vendor
+them from a unifi-emu clone that has the new tag:
+
+```console
+.venv/bin/python tools/vendor_herder_schema.py ~/src/unifi-emu
+```
+
+The unit suite fails until you do: it compares each vendored file with the
+digest recorded from the tag, and the recorded tag with the pin.
+
 The controller contract uses flavor-specific environment variables such as
 `UNIFI_TEST_<FLAVOR>_URL`, `UNIFI_TEST_<FLAVOR>_IMAGE`,
 `UNIFI_TEST_EXPECT_VERSION`, and `UNIFI_TEST_REQUIRE`. See the fixtures in

@@ -26,6 +26,10 @@ def test_pytest_cov_plugin_installed():
     import pytest_cov  # noqa: F401
 
 
+def test_jsonschema_available_for_the_herder_schemas():
+    from jsonschema import Draft202012Validator  # noqa: F401
+
+
 def test_no_isolation_package_test_declares_its_build_toolchain() -> None:
     repository = Path(__file__).resolve().parents[1]
     with (repository / "pyproject.toml").open("rb") as source:

@@ -1,0 +1,1 @@
+{"protocol": 1, "event": "ready", "run_id": "00000001", "devices": [{"index": 0, "model": "USM8P", "mac": "02:00:00:00:00:00", "serial": "020000000000", "name": "emu-usm8p-020000000000", "ip": "172.28.0.4"}, {"index": 1, "model": "U7PRO", "mac": "02:00:00:00:00:01", "serial": "AP0001", "name": "ap-under-test", "ip": "172.28.0.4"}], "a_later_field": "ignored"}

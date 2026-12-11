@@ -240,6 +240,75 @@ def test_waiting_past_the_deadline_fails_loudly(herder):
         h.wait_ready(timeout_s=0.5)
 
 
+# --- schema checks -----------------------------------------------------
+
+def test_a_request_with_an_unknown_field_is_refused_before_the_herder_starts():
+    # The herder rejects unknown request fields, so this would fail anyway.
+    # Refusing it here names the field and never spawns the child.
+    h = Herder(fake("ready"), {"version": 1, "devices": [{"model": "USM8P", "colour": "red"}]})
+    with pytest.raises(HerderError) as exc:
+        h.start()
+    message = str(exc.value)
+    assert "request.schema.json" in message
+    assert "$.devices[0]" in message
+    assert "colour" in message
+    assert h.returncode is None
+
+
+@pytest.mark.parametrize(
+    ("request_doc", "detail"),
+    [
+        ({"version": 2, "devices": [{"model": "USM8P"}]}, "$.version"),
+        ({"version": 1, "devices": []}, "$.devices"),
+        ({"version": 1, "devices": [{"mac": "02:00:00:00:00:01"}]}, "'model' is a required"),
+        ({"version": 1, "devices": [{"model": "USM8P", "state": {}}]}, "'mac' is a dependency"),
+    ],
+)
+def test_a_malformed_request_is_refused_with_its_path(request_doc, detail):
+    with pytest.raises(HerderError) as exc:
+        Herder(fake("ready"), request_doc).start()
+    assert detail in str(exc.value)
+
+
+def test_a_request_carrying_saved_state_is_accepted(herder):
+    # 0.6.1 takes a device's saved session state back in. It needs the mac
+    # the state was saved under.
+    request = {"version": 1, "devices": [
+        {"model": "USM8P", "mac": "02:00:00:00:00:09", "state": {"adopted": True}},
+    ]}
+    devices = herder("ready", request).wait_ready(timeout_s=30)
+    assert devices[0].mac == "02:00:00:00:00:09"
+
+
+def test_an_unknown_failure_code_is_still_a_failure(herder):
+    # Protocol 1 may add codes, so the schema accepts one it does not know.
+    # Accepting the event must not mean accepting the run.
+    with pytest.raises(HerderError) as exc:
+        herder("failed-unknown-code").wait_ready(timeout_s=30)
+    assert "brand_new_failure" in str(exc.value)
+    assert "does not match" not in str(exc.value)
+
+
+def test_a_known_code_in_the_wrong_phase_breaks_the_schema(herder):
+    with pytest.raises(HerderError) as exc:
+        herder("failed-wrong-phase").wait_ready(timeout_s=30)
+    message = str(exc.value)
+    assert "does not match its schema" in message
+    assert "$.phase" in message
+
+
+@pytest.mark.parametrize(
+    ("mode", "detail"),
+    [("ready-bad-mac", "$.devices[0].mac"), ("ready-no-ip", "'ip' is a required property")],
+)
+def test_a_ready_event_that_breaks_its_schema_fails_the_run(herder, mode, detail):
+    with pytest.raises(HerderError) as exc:
+        herder(mode).wait_ready(timeout_s=30)
+    message = str(exc.value)
+    assert "does not match its schema" in message
+    assert detail in message
+
+
 # --- the environment handed to the child --------------------------------
 
 def test_an_existing_docker_host_is_passed_through(monkeypatch):
