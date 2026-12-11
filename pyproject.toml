@@ -27,9 +27,9 @@ dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11", "hypothesis>=6", "pytest-cov>=5",
 controller = ["testcontainers>=4.15"]
 
 [project.urls]
-Homepage = "https://github.com/jamesbraid/ubitofu"
-Source = "https://github.com/jamesbraid/ubitofu"
-Issues = "https://github.com/jamesbraid/ubitofu/issues"
+Homepage = "https://github.com/oddparts/ubitofu"
+Source = "https://github.com/oddparts/ubitofu"
+Issues = "https://github.com/oddparts/ubitofu/issues"
 
 [project.scripts]
 ubitofu = "ubitofu.cli:main"
