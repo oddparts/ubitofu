@@ -15,6 +15,7 @@ from .support import (
     _split_environment,
     _split_tmpfs,
     check_inform_url,
+    health_window_s,
     inform_url,
     runtime_kwargs_from_label,
 )
@@ -308,3 +309,24 @@ def test_a_failed_removal_does_not_mask_why_the_container_failed():
     container, network = _Stub(fail="stop"), _Stub(fail="remove")
     with pytest.warns(UserWarning), pytest.raises(RuntimeError, match="stop exploded"):
         _release(container, network)
+
+
+_NS = 1_000_000_000
+
+
+def test_health_window_is_dockers_unhealthy_verdict_time():
+    # unifi-containers 2a87966's seeded consoles: start period 30m, then six
+    # failed probes of up to 10s interval plus 20s timeout each.
+    healthcheck = {"Test": ["CMD", "probe"], "StartPeriod": 1800 * _NS,
+                   "Interval": 10 * _NS, "Timeout": 20 * _NS, "Retries": 6}
+    assert health_window_s(healthcheck) == 1800 + 6 * 30
+
+
+def test_health_window_takes_dockers_defaults_for_unset_fields():
+    assert health_window_s({"Test": ["CMD", "probe"]}) == 3 * (30 + 30)
+
+
+@pytest.mark.parametrize("healthcheck", [None, {}, {"Test": ["NONE"]}])
+def test_health_window_refuses_an_image_without_a_healthcheck(healthcheck):
+    with pytest.raises(ReadinessError, match="no HEALTHCHECK"):
+        health_window_s(healthcheck)

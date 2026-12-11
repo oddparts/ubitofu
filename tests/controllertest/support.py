@@ -34,6 +34,8 @@ class Flavor:
     username: str
     password: str
     port: int            # controller API port inside the container
+    # URL mode only: how long to wait for an operator's controller. A booted
+    # container waits for the health window its own image declares instead.
     boot_timeout_s: float
     scheme: str = "https"  # base_url scheme for `port`, in container mode
     inform_port: int = INFORM_PORT
@@ -171,9 +173,6 @@ UOS_SEEDED = Flavor(
     name="uos-seeded", image=pins.UOS_SEEDED_IMAGE,
     url_env="UNIFI_TEST_UOS_SEEDED_URL", image_env="UNIFI_TEST_UOS_SEEDED_IMAGE",
     username="admin", password="admin",
-    # 900, not the image's own 10-minute start-period: upstream sizes consumer
-    # timeouts off its CI ceilings, and a budget equal to the start-period
-    # leaves no room for the retries that follow it.
     port=443, boot_timeout_s=900,
     ready_env="UNIFI_TEST_UOS_SEEDED_READY",
     api_key_file="/unifi/api-key", key_env="UNIFI_TEST_UOS_SEEDED_KEY",
@@ -190,7 +189,7 @@ UOS = Flavor(
     name="uos", image=pins.UOS_IMAGE,
     url_env="UNIFI_TEST_UOS_URL", image_env="UNIFI_TEST_UOS_IMAGE",
     username="admin", password="admin",
-    port=7443, boot_timeout_s=900,  # see UOS_SEEDED above on the budget
+    port=7443, boot_timeout_s=900,
     ready_env="UNIFI_TEST_UOS_READY",
     # 7443 is systemd-socket-proxyd fronting the bundled Network App's own
     # 127.0.0.1:8081 — plain HTTP by the image's own entrypoint contract
@@ -452,6 +451,39 @@ def _read_api_key(container: object, path: str) -> str:
     return key
 
 
+def health_window_s(healthcheck: dict | None) -> int:
+    """Seconds until docker can first call a container unhealthy.
+
+    Docker keeps a container "starting" through the start period, then marks
+    it unhealthy after *retries* consecutive failed probes, each taking up to
+    interval plus timeout. Waiting less gives up on a console that is still
+    legitimately booting, and waiting more cannot help: past this point docker
+    has already given its verdict. The durations are docker's nanoseconds.
+    """
+    if not healthcheck or not healthcheck.get("Test") or healthcheck["Test"][0] == "NONE":
+        raise ReadinessError("image declares no HEALTHCHECK; refusing to guess a boot budget")
+    ns = 1_000_000_000
+    # Docker's own defaults for a field the image leaves unset.
+    start = healthcheck.get("StartPeriod") or 0
+    interval = healthcheck.get("Interval") or 30 * ns
+    timeout = healthcheck.get("Timeout") or 30 * ns
+    retries = healthcheck.get("Retries") or 3
+    return -(-(start + retries * (interval + timeout)) // ns)
+
+
+def image_health_window_s(image: str) -> int:
+    """The health window *image* itself declares, pulling it if needed."""
+    from docker.errors import ImageNotFound
+    from testcontainers.core.docker_client import DockerClient
+
+    client = DockerClient().client
+    try:
+        held = client.images.get(image)
+    except ImageNotFound:
+        held = client.images.pull(image)
+    return health_window_s(held.attrs.get("Config", {}).get("Healthcheck"))
+
+
 def boot_flavor(flavor: Flavor, run_kwargs: dict | None = None) -> Iterator[RunningController]:
     is_uos = flavor.name == "uos"
     url = os.environ.get(flavor.url_env)
@@ -489,6 +521,7 @@ def boot_flavor(flavor: Flavor, run_kwargs: dict | None = None) -> Iterator[Runn
         run_kwargs = _label_run_kwargs(image)
     kwargs, tmpfs = _split_tmpfs(run_kwargs or {})
     kwargs, environment = _split_environment(kwargs)
+    boot_timeout_s = image_health_window_s(image)
     container = DockerContainer(image, **kwargs)
     for name, value in environment.items():
         container = container.with_env(name, value)
@@ -515,7 +548,7 @@ def boot_flavor(flavor: Flavor, run_kwargs: dict | None = None) -> Iterator[Runn
     try:
         container = container.with_network(network)
         container = container.waiting_for(
-            HealthcheckWaitStrategy().with_startup_timeout(int(flavor.boot_timeout_s))
+            HealthcheckWaitStrategy().with_startup_timeout(boot_timeout_s)
         )
         container.start()
     except Exception as exc:

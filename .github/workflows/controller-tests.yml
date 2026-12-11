@@ -26,7 +26,10 @@ on:
 jobs:
   controller-scenarios:
     runs-on: ${{ vars.CI_DOCKER_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 45
+    # 1.5x the slowest run measured: a loaded run that a 45-minute limit cut
+    # off at 45m, so a console still inside its image's health window is not
+    # killed by the job. Unloaded runs take 21-24 minutes.
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v7
