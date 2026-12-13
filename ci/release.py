@@ -13,8 +13,8 @@
 
 stage runs on a pull request's branch. Renovate runs it as a post-upgrade
 task, so a dependency or requires-python update carries its own release. It
-compares the runtime dependencies and requires-python with the tag of the
-current version. When they differ it adds a CHANGELOG entry per change,
+compares the runtime dependencies and requires-python with the commit that
+set the current version. When they differ it adds a CHANGELOG entry per change,
 releases Unreleased with python-kacl and bumps the version with uv: minor when
 Unreleased lists breaking changes, else patch. Otherwise it changes nothing.
 The release then reaches main through the pull request's checks, the denylist
@@ -113,15 +113,20 @@ def _has_tag(tag: str) -> bool:
                           capture_output=True).returncode == 0
 
 
-def _stage(remote: str) -> str:
-    tag = f"v{_version()}"
-    if not _has_tag(tag):
-        # Renovate's clone may carry no tags.
-        _run("git", "fetch", "-q", remote, f"refs/tags/{tag}:refs/tags/{tag}")
-    released = _run("git", "show", f"{tag}:pyproject.toml")
+def _release_commit() -> str:
+    """The commit that set the current version: the release, tagged or not yet."""
+    return _run("git", "log", "-1", "--format=%H", "-G", "^version = ", "HEAD", "--",
+                "pyproject.toml")
+
+
+def _stage(_remote: str) -> str:
+    # The release's own commit, not its tag: Renovate rebuilds a branch on a
+    # new release before the release job has tagged it.
+    commit = _release_commit()
+    released = _run("git", "show", f"{commit}:pyproject.toml")
     entries = changelog_entries(released, Path("pyproject.toml").read_text())
     if not entries:
-        return f"no runtime requirement changed since {tag}; nothing to release"
+        return f"no runtime requirement changed since {_version()}; nothing to release"
     _run(KACL, "verify")
     notes = unreleased(Path("CHANGELOG.md").read_text())
     for entry in entries:
@@ -138,7 +143,7 @@ def _tag(remote: str) -> str:
         return f"{tag} is already tagged; nothing to release"
     # The commit that set the version, not main's tip, which may carry
     # changes the release notes do not cover.
-    commit = _run("git", "log", "-1", "--format=%H", "-G", "^version = ", "--", "pyproject.toml")
+    commit = _release_commit()
     _run("git", "tag", "-a", tag, "-m", f"ubitofu {tag}", commit)
     _run("git", "push", "-q", remote, f"refs/tags/{tag}")
     return f"pushed {tag} on {commit[:12]}; the GitHub mirror's release workflow publishes it"
