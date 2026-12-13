@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.3] - 2026-12-13
+
+### Changed
+
+- ubitofu installs on Python 3.15.
+
 ## [0.11.2] - 2026-12-13
 
 ### Changed
@@ -610,7 +616,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   HCL for the `ubiquiti-community/unifi` provider. Plan-only and re-runnable. Plaintext
   secrets are never written to files.
 
-[Unreleased]: https://github.com/oddparts/ubitofu/compare/v0.11.2...HEAD
+[Unreleased]: https://github.com/oddparts/ubitofu/compare/v0.11.3...HEAD
+[0.11.3]: https://github.com/oddparts/ubitofu/compare/v0.11.2...v0.11.3
 [0.11.2]: https://github.com/oddparts/ubitofu/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/jamesbraid/ubitofu/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/jamesbraid/ubitofu/compare/v0.10.2...v0.11.0

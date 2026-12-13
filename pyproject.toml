@@ -1,11 +1,11 @@
 [project]
 name = "ubitofu"
-version = "0.11.2"
+version = "0.11.3"
 description = "Generate OpenTofu HCL from a live UniFi controller and reconcile independent UI and IaC changes without applying plans."
 readme = "README.md"
 license = "GPL-3.0-or-later"
 authors = [{name = "James Braid"}]
-requires-python = ">=3.11,<3.15"
+requires-python = ">=3.11,<3.16"
 keywords = ["unifi", "ubiquiti", "udm", "unifi-controller", "opentofu", "terraform", "terraform-import", "iac", "infrastructure-as-code", "hcl", "network-automation"]
 dependencies = [
     "httpx>=0.27",
