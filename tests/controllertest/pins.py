@@ -34,7 +34,7 @@ UOS_BUILD = "5.1.42-9"  # rev 2a87966, bundles Network 10.6.109
 # from one tag. The binary carries its matching image reference compiled in,
 # so pinning the version pins both halves and neither can float. No digest:
 # a unifi-emu release tag is immutable, never rebuilt in place.
-EMU_VERSION = "0.6.1"
+EMU_VERSION = "0.7.0"
 
 SEEDED_DIGEST = "sha256:8c28580d7dc0b1988e1b224a3496adfccdf8f06f44b795082b4271d6c766d349"
 SIM_DIGEST = "sha256:d80a24228de03f9d301dfbb845ebec9d641cff7b9a52645b2c6abd4540cd50a6"
@@ -44,7 +44,7 @@ UOS_SEEDED_DIGEST = "sha256:5adb8b76dd504cb1793554417398a03c5d39fd0f674c618c05ef
 SEEDED_IMAGE = f"ghcr.io/jamesbraid/unifi-network:{NETWORK_VERSION}-seeded@{SEEDED_DIGEST}"
 SIM_IMAGE = f"ghcr.io/jamesbraid/unifi-network:{NETWORK_VERSION}-sim@{SIM_DIGEST}"
 UOS_IMAGE = f"ghcr.io/jamesbraid/unifi-os-server:{UOS_VERSION}-sim@{UOS_DIGEST}"
-EMU_SYNTHETIC_IMAGE = f"ghcr.io/jamesbraid/unifi-emu:{EMU_VERSION}"
+EMU_SYNTHETIC_IMAGE = f"ghcr.io/oddparts/unifi-emu:{EMU_VERSION}"
 # The owner-seeded UOS variant: headless 443 login (unifi-core /api/setup),
 # real empty site, no 7443 direct port. Its own flavor, distinct from the
 # -sim UOS above — the native-dialect (443) test target.

@@ -447,7 +447,7 @@ def resolve_binary() -> str:
     if not binary or not os.access(binary, os.X_OK):
         unavailable(
             f"{HERDER_BIN_ENV} is unset or not executable ({binary!r}) — install it with "
-            f"`go install github.com/jamesbraid/unifi-emu/cmd/unifi-emu-herder@v"
+            f"`go install oddparts.dev/unifi-emu/cmd/unifi-emu-herder@v"
             f"{pins.EMU_VERSION}`, or take the release archive"
         )
     return binary

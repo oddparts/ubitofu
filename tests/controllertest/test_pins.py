@@ -95,7 +95,7 @@ def test_images_derive_from_pins():
     )
     assert pins.SIM_IMAGE == f"{net}:{pins.NETWORK_VERSION}-sim@{pins.SIM_DIGEST}"
     assert pins.UOS_IMAGE == f"{uos}:{pins.UOS_VERSION}-sim@{pins.UOS_DIGEST}"
-    assert pins.EMU_SYNTHETIC_IMAGE == f"ghcr.io/jamesbraid/unifi-emu:{pins.EMU_VERSION}"
+    assert pins.EMU_SYNTHETIC_IMAGE == f"ghcr.io/oddparts/unifi-emu:{pins.EMU_VERSION}"
     assert pins.UOS_SEEDED_IMAGE == (
         f"{uos}:{pins.UOS_VERSION}-seeded@{pins.UOS_SEEDED_DIGEST}"
     )
@@ -126,7 +126,7 @@ _GHA = _REPO_ROOT / ".github" / "workflows" / "controller-tests.yml"
 _NETWORK_TAG_RE = re.compile(r"ghcr\.io/jamesbraid/unifi-network:(\S+)")
 _UOS_TAG_RE = re.compile(r"ghcr\.io/jamesbraid/unifi-os-server:(\S+)")
 _HERDER_ACTION_RE = re.compile(
-    r"jamesbraid/unifi-emu/\.github/actions/install-herder@v(\S+)"
+    r"oddparts/unifi-emu/\.github/actions/install-herder@v(\S+)"
 )
 _READY_URL_RE = re.compile(r"UNIFI_TEST_\w+_READY:\s*(\S+)")
 _EXPECT_VERSION_RE = re.compile(r'UNIFI_TEST_EXPECT_VERSION:\s*"([^"]+)"')

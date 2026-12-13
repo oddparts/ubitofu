@@ -1,4 +1,4 @@
-repository: github.com/jamesbraid/unifi-emu
-tag: v0.6.1
-commit: 6802a370e046feae81b42dad8a2c889dffe9c157
+repository: github.com/oddparts/unifi-emu
+tag: v0.7.0
+commit: ae204cc4e58b1fe50ab8023a465f10ca3f2b642a
 path: herder/schema

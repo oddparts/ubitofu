@@ -2,7 +2,7 @@
 # Copyright (C) 2026 James Braid
 """Re-vendor unifi-emu's herder JSON Schemas from a release tag.
 
-    python tools/vendor_herder_schema.py ~/src/unifi-emu [0.6.1]
+    python tools/vendor_herder_schema.py ~/src/unifi-emu [0.7.0]
 
 The version defaults to pins.EMU_VERSION, so the usual flow is: bump the pin,
 run this against a local unifi-emu clone that has the tag, commit the result.
@@ -26,7 +26,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPOSITORY = "github.com/jamesbraid/unifi-emu"
+REPOSITORY = "github.com/oddparts/unifi-emu"
 UPSTREAM_DIR = "herder/schema"
 ROOT = Path(__file__).resolve().parents[1]
 PINS = ROOT / "tests" / "controllertest" / "pins.py"

@@ -54,7 +54,7 @@ def test_the_schemas_come_from_the_pinned_release():
     # The binary the harness runs is checked against pins.EMU_VERSION, so the
     # schemas it is held to must come from the same tag.
     upstream = _upstream()
-    assert upstream["repository"] == "github.com/jamesbraid/unifi-emu"
+    assert upstream["repository"] == "github.com/oddparts/unifi-emu"
     assert upstream["tag"] == f"v{pins.EMU_VERSION}", (
         "re-vendor with tools/vendor_herder_schema.py after bumping the pin"
     )
