@@ -129,7 +129,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `generate` and `reconcile` keep a required list the provider reads back
   empty. An AP group with no members lost `device_macs = []`, and the plan
   then failed with a missing required argument.
-
 - A failed tofu command says why. The error held only the exit code, so
   `tofu show failed (exit 1): execution failed` gave no cause. It now ends
   with OpenTofu's error summaries, at most three short lines. Diagnostic

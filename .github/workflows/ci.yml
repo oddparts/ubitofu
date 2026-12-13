@@ -28,6 +28,9 @@ jobs:
         run: |
           curl -LsSf https://astral.sh/uv/install.sh | sh
           "$HOME/.local/bin/uv" run ci/python_versions.py "$GITHUB_OUTPUT"
+      # ci/release.py edits CHANGELOG.md with python-kacl, which needs it valid.
+      - name: Check the CHANGELOG format
+        run: '"$HOME/.local/bin/uv" run ci/release.py verify'
       # Only the oldest and newest are tested on the forge. Resolving the
       # runtime pins for every supported Python and platform without building
       # from source keeps a dependency update that drops wheels off main.

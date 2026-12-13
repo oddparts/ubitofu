@@ -9,6 +9,14 @@ and macOS. The GitHub matrix runs every supported Python on Linux x86-64, the
 oldest and newest on macOS arm64, and the oldest on Linux arm64. Windows is
 unsupported because the worktree lock depends on `fcntl`.
 
+A release is a tag. `uv run ci/release.py prepare` on an up-to-date main adds
+CHANGELOG entries for runtime dependency and `requires-python` changes since the
+last tag, releases Unreleased with python-kacl, bumps the version in
+`pyproject.toml` with `uv version` and pushes a `release-X.Y.Z` branch for its
+pull request. After that merges,
+`uv run ci/release.py tag` on main tags it, and the GitHub mirror's release
+workflow publishes the tag.
+
 OpenTofu contract and integration tests target OpenTofu 1.12.x. The JSON adapter
 accepts format major version 1 and validates every field ubitofu uses.
 

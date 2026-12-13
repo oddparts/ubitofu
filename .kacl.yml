@@ -1,0 +1,16 @@
+# python-kacl reads this when ci/release.py verifies and releases CHANGELOG.md.
+kacl:
+  allowed_version_sections:
+    - Breaking Changes
+    - Added
+    - Changed
+    - Deprecated
+    - Removed
+    - Fixed
+    - Security
+  links:
+    auto_generate: True
+    host_url: https://github.com/jamesbraid/ubitofu
+    compare_versions_template: '{host}/compare/v{previous_version}...v{version}'
+    unreleased_changes_template: '{host}/compare/v{latest_version}...HEAD'
+    initial_version_template: '{host}/tree/v{version}'
