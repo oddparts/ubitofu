@@ -17,7 +17,7 @@
   ],
   "packageRules": [
     {
-      "description": "Python dependency updates merge on their own once the forge tests pass on the oldest and newest supported Python and every supported Python has wheels. One that changes a runtime requirement stages its own release on the branch, and the ci workflow tags it after merge.",
+      "description": "Python dependency updates merge on their own once the forge tests pass on the oldest and newest supported Python and every supported Python has wheels. One that changes a runtime requirement stages its own release on the branch, and the ci workflow tags it after merge. Containerbase installs uv with pip, so its Python comes first.",
       "matchManagers": [
         "pep621"
       ],
@@ -33,6 +33,7 @@
         ],
         "executionMode": "branch",
         "installTools": {
+          "python": {},
           "uv": {}
         }
       }
