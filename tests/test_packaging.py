@@ -44,8 +44,9 @@ def test_built_wheel_and_sdist_install_the_public_cli_in_clean_environments(tmp_
             [
                 str(python),
                 "-c",
-                "import tree_sitter, tree_sitter_hcl, ubitofu; "
-                f"assert ubitofu.__version__ == {expected_version!r}",
+                "import importlib.metadata, tree_sitter, tree_sitter_hcl, ubitofu; "
+                f"assert ubitofu.__version__ == {expected_version!r}; "
+                f"assert importlib.metadata.version('ubitofu') == {expected_version!r}",
             ],
             check=True,
             capture_output=True,
