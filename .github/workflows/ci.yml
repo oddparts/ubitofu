@@ -151,6 +151,25 @@ jobs:
       - run: python ci/mutation_gate.py check
       - run: pytest -q
 
+  # A merge that sets an untagged version, which Renovate's dependency
+  # updates do through ci/release.py stage, is tagged here once the forge
+  # tests pass on it. The push mirror carries the tag to GitHub, whose
+  # release workflow publishes it to PyPI.
+  release:
+    if: github.server_url != 'https://github.com' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: forge-test
+    runs-on: ubuntu-latest
+    concurrency: { group: release, cancel-in-progress: false }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          # The annotated tag needs a tagger; the mirror makes it public.
+          git config user.name "ubitofu release"
+          git config user.email "release@ubitofu.invalid"
+          "$HOME/.local/bin/uv" run ci/release.py tag
+
   # Mutation-tests the correctness modules a pull request touched and fails if
   # a mutant on a changed line survives. The full history gives the script the
   # target branch to diff against; with nothing to diff it tests every module.

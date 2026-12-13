@@ -11,12 +11,25 @@
   ],
   "packageRules": [
     {
-      "description": "Python dependency updates merge on their own once the forge tests pass on the oldest and newest supported Python and every supported Python has wheels. ci/release.py turns a merged runtime requirement change into the next release.",
+      "description": "Python dependency updates merge on their own once the forge tests pass on the oldest and newest supported Python and every supported Python has wheels. One that changes a runtime requirement stages its own release on the branch, and the ci workflow tags it after merge.",
       "matchManagers": [
         "pep621"
       ],
       "automerge": true,
-      "dependencyDashboardApproval": false
+      "dependencyDashboardApproval": false,
+      "postUpgradeTasks": {
+        "commands": [
+          "uv run ci/release.py stage"
+        ],
+        "fileFilters": [
+          "CHANGELOG.md",
+          "pyproject.toml"
+        ],
+        "executionMode": "branch",
+        "installTools": {
+          "uv": {}
+        }
+      }
     },
     {
       "description": "A new CPython widens the supported range; the default strategy replaced it and dropped every older version. The wheel check holds the pull request red until the compiled dependencies publish wheels for it, so rebase it whenever main moves, such as when that dependency update lands.",

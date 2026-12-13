@@ -5,23 +5,26 @@
 # requires-python = ">=3.11"
 # dependencies = ["packaging", "python-kacl==0.7.7"]
 # ///
-"""Cut a ubitofu release in two steps around its pull request.
+"""Release ubitofu when a merge changes what an install pulls in.
 
-    uv run ci/release.py prepare [--remote origin]
+    uv run ci/release.py stage
     uv run ci/release.py tag [--remote origin]
     uv run ci/release.py verify
 
-prepare runs on an up-to-date main. It adds a CHANGELOG entry for each
-runtime dependency or requires-python change since the last tag, then
-releases Unreleased with python-kacl and bumps the version with uv: minor
-when Unreleased lists breaking changes, else patch. It commits that on a
-release-X.Y.Z branch and pushes it, so the release reaches main through a
-pull request and the denylist check runs before the push mirror publishes it.
+stage runs on a pull request's branch. Renovate runs it as a post-upgrade
+task, so a dependency or requires-python update carries its own release. It
+compares the runtime dependencies and requires-python with the tag of the
+current version. When they differ it adds a CHANGELOG entry per change,
+releases Unreleased with python-kacl and bumps the version with uv: minor when
+Unreleased lists breaking changes, else patch. Otherwise it changes nothing.
+The release then reaches main through the pull request's checks, the denylist
+check among them.
 
-tag runs on main once that pull request has merged. It tags the release
-commit and pushes the tag; the GitHub mirror's release workflow publishes it.
+tag runs on main after each merge. When the version in pyproject.toml has no
+tag, it tags the commit that set that version and pushes the tag. The GitHub
+mirror's release workflow publishes it to PyPI and as a GitHub release.
 
-verify checks CHANGELOG.md against .kacl.yml, so prepare can rely on it.
+verify checks CHANGELOG.md against .kacl.yml, so stage can rely on it.
 """
 
 from __future__ import annotations
@@ -101,38 +104,44 @@ def _run(*args: str) -> str:
     return subprocess.run(args, check=True, capture_output=True, text=True).stdout.strip()
 
 
-def _prepare(remote: str) -> str:
-    if _run("git", "status", "--porcelain"):
-        raise SystemExit("the worktree has changes; release from a clean main")
-    _run(KACL, "verify")
-    tag = _run("git", "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "HEAD")
+def _version() -> str:
+    return str(tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"])
+
+
+def _has_tag(tag: str) -> bool:
+    return subprocess.run(["git", "rev-parse", "-q", "--verify", f"refs/tags/{tag}"],
+                          capture_output=True).returncode == 0
+
+
+def _stage(remote: str) -> str:
+    tag = f"v{_version()}"
+    if not _has_tag(tag):
+        # Renovate's clone may carry no tags.
+        _run("git", "fetch", "-q", remote, f"refs/tags/{tag}:refs/tags/{tag}")
     released = _run("git", "show", f"{tag}:pyproject.toml")
     entries = changelog_entries(released, Path("pyproject.toml").read_text())
+    if not entries:
+        return f"no runtime requirement changed since {tag}; nothing to release"
+    _run(KACL, "verify")
     notes = unreleased(Path("CHANGELOG.md").read_text())
-    if not entries and not notes.strip():
-        raise SystemExit(f"nothing to release: Unreleased is empty and {tag} has the same runtime")
     for entry in entries:
         _run(KACL, "add", "changed", entry, "--modify")
     version = _run("uv", "version", "--bump", bump(notes), "--frozen", "--short")
     _run(KACL, "release", version, "--modify", "--auto-link")
-    branch = f"release-{version}"
-    _run("git", "switch", "-c", branch)
-    _run("git", "commit", "-qam", f"release: v{version}")
-    _run("git", "push", "-q", remote, f"HEAD:refs/heads/{branch}")
-    return f"pushed {branch}; merge its pull request, then run: uv run ci/release.py tag"
+    return f"staged {version}"
 
 
 def _tag(remote: str) -> str:
-    tag = f"v{_run('uv', 'version', '--short')}"
-    _run("git", "fetch", "-q", remote, "main")
-    if _run("git", "rev-parse", "HEAD") != _run("git", "rev-parse", "FETCH_HEAD"):
-        raise SystemExit(f"HEAD is not {remote}/main; check out the merged main first")
-    subject = _run("git", "log", "-1", "--format=%s")
-    if subject != f"release: {tag}":
-        raise SystemExit(f"main's tip is {subject!r}, not the release: {tag} commit")
-    _run("git", "tag", "-a", tag, "-m", f"ubitofu {tag}")
+    tag = f"v{_version()}"
+    _run("git", "fetch", "-q", "--tags", remote)
+    if _has_tag(tag):
+        return f"{tag} is already tagged; nothing to release"
+    # The commit that set the version, not main's tip, which may carry
+    # changes the release notes do not cover.
+    commit = _run("git", "log", "-1", "--format=%H", "-G", "^version = ", "--", "pyproject.toml")
+    _run("git", "tag", "-a", tag, "-m", f"ubitofu {tag}", commit)
     _run("git", "push", "-q", remote, f"refs/tags/{tag}")
-    return f"pushed {tag}; the GitHub mirror's release workflow publishes it"
+    return f"pushed {tag} on {commit[:12]}; the GitHub mirror's release workflow publishes it"
 
 
 def _verify(_remote: str) -> str:
@@ -141,10 +150,10 @@ def _verify(_remote: str) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Cut a ubitofu release.")
-    parser.add_argument("step", choices=["prepare", "tag", "verify"])
+    parser.add_argument("step", choices=["stage", "tag", "verify"])
     parser.add_argument("--remote", default="origin")
     arguments = parser.parse_args()
-    steps = {"prepare": _prepare, "tag": _tag, "verify": _verify}
+    steps = {"stage": _stage, "tag": _tag, "verify": _verify}
     print(steps[arguments.step](arguments.remote))
     return 0
 
