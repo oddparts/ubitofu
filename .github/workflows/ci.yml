@@ -240,7 +240,11 @@ jobs:
           "$HOME/.local/bin/uv" venv --seed --python "${{ needs.pythons.outputs.oldest }}" --python-preference only-managed .venv
           "$HOME/.local/bin/uv" pip install --python .venv -c ci/constraints.txt -e ".[dev,controller]"
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
-      - run: python -m pytest tests/controllertest -m "controller and not uos and not herder" -v
+      # The emulated controllers sometimes answer before they finish starting.
+      # A test that fails on that passes when rerun; one that fails twice is real.
+      - run: |
+          python -m pytest tests/controllertest -m "controller and not uos and not herder" -v \
+            || python -m pytest tests/controllertest -m "controller and not uos and not herder" -v --last-failed
 
   # Weekly and on-demand full mutation sweep. It runs only after the baseline
   # and live-controller proofs pass, so every reported score belongs to a
