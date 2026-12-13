@@ -401,13 +401,39 @@ def test_network_10_site_survives_the_upgrade_through_rekey(
 
     code, outcome = _ubitofu(sbx, capsys, "reconcile")
     assert code == 0, _blocking(outcome)
-    # The WireGuard server's private key is write-only, so for it reconcile
-    # can only say it left the secret alone.
+    # reconcile cannot compare a value the provider marks sensitive or
+    # write-only, so for those objects it can only say it left the secret
+    # alone. Which types carry one is the provider's call, not this test's.
     by_reason: dict[str, set[str]] = {}
     for item in outcome["items"]:
         by_reason.setdefault(item["reason_code"], set()).add(item["address"])
     assert set(by_reason) == {"no_change", "secret_suppressed"}, by_reason
-    assert by_reason["secret_suppressed"] == {"unifi_vpn_server.lab_wg"}
+    secret_types = _types_with_secrets(sbx)
+    everything = set().union(*by_reason.values())
+    assert by_reason["secret_suppressed"] == {
+        address for address in everything if address.split(".")[0] in secret_types
+    }, secret_types
+
+
+def _types_with_secrets(sbx) -> set[str]:
+    """Resource types whose schema declares a sensitive or write-only attribute."""
+    schemas = json.loads(sbx.tofu("providers", "schema", "-json").stdout)
+
+    def has_secret(block: dict) -> bool:
+        for attribute in block.get("attributes", {}).values():
+            if attribute.get("sensitive") or attribute.get("write_only"):
+                return True
+            nested = attribute.get("nested_type")
+            if nested and has_secret(nested):
+                return True
+        return any(has_secret(nested["block"]) for nested in block.get("block_types", {}).values())
+
+    return {
+        name
+        for provider in schemas["provider_schemas"].values()
+        for name, schema in provider.get("resource_schemas", {}).items()
+        if has_secret(schema["block"])
+    }
 
 
 # The adopted object whose state this scenario ages. Network 11 re-homes a
@@ -420,10 +446,9 @@ def _age_stored_schema(sbx, address: str) -> None:
     """Store *address* under the schema version before the current one.
 
     The site this reproduces carried unifi_device at schema version 2 from
-    0.101.2 into a provider serving version 3. The release the scenario
-    adopts with and the pinned one serve the same schema version for every
-    resource, so the upgrade between them ages nothing on its own, and this
-    does it in a controlled way instead: a network is lowered from version 1
+    0.101.2 into a provider serving version 3. The upgrade between the
+    release the scenario adopts with and the pin need not age the resource
+    rekey re-homes, so this does it in a controlled way instead: a network is lowered from version 1
     to 0. The provider's 0 -> 1 upgrader
     only turns integer durations into duration strings, and leaves values
     already in the current shape alone, so the aged state is one the
@@ -488,11 +513,13 @@ def test_rekey_reads_state_an_older_provider_release_wrote(
     sbx.use_provider_version(pinned)
     assert _provider_selected(sbx) == pinned
     # What rekey used to read state through, failing as it did on the site.
+    # tofu names only the first aged resource it meets, and the pin may age
+    # more than the network.
     shown = sbx.tofu_result("show", "-json")
     assert shown.returncode == 1, shown.stdout[-3000:]
-    assert (
-        f"schema version 0 for {_AGED} in state does not match version 1 from the provider"
-        in shown.stderr
+    assert re.search(
+        r"schema version \d+ for \S+ in state does not match version \d+ from the provider",
+        shown.stderr,
     ), shown.stderr[-3000:]
 
     sources = _sources(sbx)
