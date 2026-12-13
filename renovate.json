@@ -5,19 +5,30 @@
   ],
   "enabledManagers": [
     "pep621",
+    "pep723",
     "github-actions",
     "custom.regex"
   ],
   "packageRules": [
     {
-      "description": "Workflow Python versions are the supported range's bounds, which follow requires-python, not the newest CPython.",
+      "description": "Python dependency updates merge on their own once the forge tests pass on the oldest and newest supported Python and every supported Python has wheels. ci/release.py turns a merged runtime requirement change into the next release.",
       "matchManagers": [
-        "github-actions"
+        "pep621"
       ],
-      "matchDepNames": [
-        "python"
+      "automerge": true,
+      "dependencyDashboardApproval": false
+    },
+    {
+      "description": "A new CPython widens the supported range; the default strategy replaced it and dropped every older version. The wheel check holds the pull request red until the compiled dependencies publish wheels for it, so rebase it whenever main moves, such as when that dependency update lands.",
+      "matchManagers": [
+        "pep621"
       ],
-      "enabled": false
+      "matchDepTypes": [
+        "requires-python"
+      ],
+      "rangeStrategy": "widen",
+      "groupName": "supported Python",
+      "rebaseWhen": "behind-base-branch"
     },
     {
       "description": "The tested OpenTofu line is 1.12.x.",
