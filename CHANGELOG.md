@@ -7,11 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.2] - 2026-12-13
+
 ### Changed
 
 - The project moved to <https://github.com/oddparts/ubitofu>. The PyPI
   package is still `ubitofu`, and links to the old `jamesbraid/ubitofu`
   repository redirect.
+- Requires tree-sitter 0.27.0, up from 0.26.0.
 
 ## [0.11.1] - 2026-11-30
 
@@ -607,7 +610,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   HCL for the `ubiquiti-community/unifi` provider. Plan-only and re-runnable. Plaintext
   secrets are never written to files.
 
-[Unreleased]: https://github.com/oddparts/ubitofu/compare/v0.11.1...HEAD
+[Unreleased]: https://github.com/oddparts/ubitofu/compare/v0.11.2...HEAD
+[0.11.2]: https://github.com/oddparts/ubitofu/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/jamesbraid/ubitofu/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/jamesbraid/ubitofu/compare/v0.10.2...v0.11.0
 [0.10.2]: https://github.com/jamesbraid/ubitofu/compare/v0.10.1...v0.10.2
