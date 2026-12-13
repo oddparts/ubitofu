@@ -1,9 +1,13 @@
 # Testing ubitofu
 
-ubitofu supports CPython 3.11 through 3.14 on macOS and Linux. The CI release
-matrix runs every supported Python version on Linux x86-64, Python 3.11 and 3.14
-on macOS arm64, and Python 3.11 on Linux arm64. Windows is unsupported because
-the worktree lock depends on `fcntl`.
+ubitofu supports the CPython versions `requires-python` in `pyproject.toml`
+allows, on macOS and Linux. The workflows read that range rather than naming
+versions, so Renovate widening it is the whole change for a new CPython. Pull
+requests run on the forge on the oldest and newest supported Python, and check
+that every supported Python gets wheels for the runtime dependencies on Linux
+and macOS. The GitHub matrix runs every supported Python on Linux x86-64, the
+oldest and newest on macOS arm64, and the oldest on Linux arm64. Windows is
+unsupported because the worktree lock depends on `fcntl`.
 
 OpenTofu contract and integration tests target OpenTofu 1.12.x. The JSON adapter
 accepts format major version 1 and validates every field ubitofu uses.

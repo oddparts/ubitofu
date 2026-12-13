@@ -13,26 +13,42 @@ on:
     - cron: "0 2 * * 1"
   workflow_dispatch:
 jobs:
+  # Every job takes its Python versions from requires-python, so when
+  # Renovate widens it the new version is tested without editing this file.
+  pythons:
+    runs-on: ubuntu-latest
+    outputs:
+      all: ${{ steps.range.outputs.all }}
+      oldest: ${{ steps.range.outputs.oldest }}
+      newest: ${{ steps.range.outputs.newest }}
+      ends: ${{ steps.range.outputs.ends }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: range
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          "$HOME/.local/bin/uv" run ci/python_versions.py "$GITHUB_OUTPUT"
+      # Only the oldest and newest are tested on the forge. Resolving the
+      # runtime pins for every supported Python and platform without building
+      # from source keeps a dependency update that drops wheels off main.
+      - name: Check runtime wheels exist for every supported Python
+        run: |
+          for v in $("$HOME/.local/bin/uv" run ci/python_versions.py); do
+            for p in x86_64-manylinux_2_28 aarch64-manylinux_2_28 x86_64-apple-darwin aarch64-apple-darwin; do
+              "$HOME/.local/bin/uv" pip compile -q pyproject.toml --python-version "$v" --python-platform "$p" --only-binary :all: >/dev/null \
+                || { echo "::error::no wheels for Python $v on $p"; exit 1; }
+            done
+          done
   test:
     name: ${{ matrix.os }} / Python ${{ matrix.python }}
     if: github.server_url == 'https://github.com' && github.event_name != 'schedule'
+    needs: pythons
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-24.04
-            python: "3.11"
-            package-boundary: true
-          - os: ubuntu-24.04
-            python: "3.12"
-            package-boundary: false
-          - os: ubuntu-24.04
-            python: "3.13"
-            package-boundary: false
-          - os: ubuntu-24.04
-            python: "3.14"
-            package-boundary: true
+        os: [ubuntu-24.04]
+        python: ${{ fromJSON(needs.pythons.outputs.all) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v7
@@ -45,7 +61,7 @@ jobs:
       - run: mypy src
       - run: python ci/mutation_gate.py check
       - run: pytest -q
-      - if: matrix.package-boundary
+      - if: matrix.python == needs.pythons.outputs.oldest || matrix.python == needs.pythons.outputs.newest
         run: |
           pip install -c ci/constraints.txt build
           python -m build
@@ -63,14 +79,15 @@ jobs:
   test-extra:
     name: ${{ matrix.os }} / Python ${{ matrix.python }}
     if: github.server_url == 'https://github.com' && github.event_name != 'schedule'
+    needs: pythons
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-15, python: "3.11" }
-          - { os: macos-15, python: "3.14" }
-          - { os: ubuntu-24.04-arm, python: "3.11" }
+          - { os: macos-15, python: "${{ needs.pythons.outputs.oldest }}" }
+          - { os: macos-15, python: "${{ needs.pythons.outputs.newest }}" }
+          - { os: ubuntu-24.04-arm, python: "${{ needs.pythons.outputs.oldest }}" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v7
@@ -102,11 +119,17 @@ jobs:
             | tar -xz -C /usr/local/bin gitleaks
           gitleaks detect --source . --config .gitleaks.toml --redact --no-banner --exit-code 1
 
-  # The forge's pull-request check: Linux on the oldest supported Python. The
-  # GitHub matrix covers the other versions and platforms.
+  # The forge's pull-request check: Linux on the oldest and newest supported
+  # Python. The GitHub matrix covers the others and the other platforms.
   forge-test:
+    name: forge-test / Python ${{ matrix.python }}
     if: github.server_url != 'https://github.com'
+    needs: pythons
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ${{ fromJSON(needs.pythons.outputs.ends) }}
     steps:
       - uses: actions/checkout@v4
       - name: Install OpenTofu
@@ -117,7 +140,7 @@ jobs:
       - name: Install Python and the package
         run: |
           curl -LsSf https://astral.sh/uv/install.sh | sh
-          "$HOME/.local/bin/uv" venv --seed --python 3.11 --python-preference only-managed .venv
+          "$HOME/.local/bin/uv" venv --seed --python "${{ matrix.python }}" --python-preference only-managed .venv
           "$HOME/.local/bin/uv" pip install --python .venv -c ci/constraints.txt -e ".[dev]"
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - run: ruff check .
@@ -130,7 +153,7 @@ jobs:
   # target branch to diff against; with nothing to diff it tests every module.
   mutation-pr:
     if: github.server_url != 'https://github.com' && github.event_name == 'pull_request'
-    needs: forge-test
+    needs: [pythons, forge-test]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -144,7 +167,7 @@ jobs:
       - name: Install Python and the package
         run: |
           curl -LsSf https://astral.sh/uv/install.sh | sh
-          "$HOME/.local/bin/uv" venv --seed --python 3.11 --python-preference only-managed .venv
+          "$HOME/.local/bin/uv" venv --seed --python "${{ needs.pythons.outputs.oldest }}" --python-preference only-managed .venv
           "$HOME/.local/bin/uv" pip install --python .venv -c ci/constraints.txt -e ".[dev]"
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - run: python ci/mutation_gate.py pr
@@ -161,7 +184,7 @@ jobs:
   # egress there as well as to the image registry.
   controller:
     if: github.server_url != 'https://github.com' && github.event_name != 'push'
-    needs: forge-test
+    needs: [pythons, forge-test]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -192,7 +215,7 @@ jobs:
       - name: Install Python and the package
         run: |
           curl -LsSf https://astral.sh/uv/install.sh | sh
-          "$HOME/.local/bin/uv" venv --seed --python 3.11 --python-preference only-managed .venv
+          "$HOME/.local/bin/uv" venv --seed --python "${{ needs.pythons.outputs.oldest }}" --python-preference only-managed .venv
           "$HOME/.local/bin/uv" pip install --python .venv -c ci/constraints.txt -e ".[dev,controller]"
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - run: python -m pytest tests/controllertest -m "controller and not uos and not herder" -v
@@ -204,7 +227,7 @@ jobs:
     if: >-
       github.server_url != 'https://github.com' &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-    needs: controller
+    needs: [pythons, controller]
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -217,7 +240,7 @@ jobs:
       - name: Install Python and the package
         run: |
           curl -LsSf https://astral.sh/uv/install.sh | sh
-          "$HOME/.local/bin/uv" venv --seed --python 3.11 --python-preference only-managed .venv
+          "$HOME/.local/bin/uv" venv --seed --python "${{ needs.pythons.outputs.oldest }}" --python-preference only-managed .venv
           "$HOME/.local/bin/uv" pip install --python .venv -c ci/constraints.txt -e ".[dev]"
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - run: python ci/mutation_gate.py sweep --threshold 80

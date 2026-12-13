@@ -23,8 +23,8 @@ deployment policy.
 pip install ubitofu
 ```
 
-ubitofu 0.10 supports CPython 3.11 through 3.14 on macOS and Linux. Windows is
-unsupported. The tested OpenTofu line is 1.12.x.
+ubitofu supports the CPython versions its `requires-python` allows (PyPI shows
+them), on macOS and Linux. Windows is unsupported. The tested OpenTofu line is 1.12.x.
 
 Both entry points expose the same commands:
 
