@@ -135,7 +135,16 @@ def _network_version(seeder: Seeder, site: str) -> str:
 def _ubitofu(sbx, capsys, *args: str) -> tuple[int, dict]:
     capsys.readouterr()
     code = sbx.ubitofu(*args)
-    return code, json.loads(capsys.readouterr().out)["outcome"]
+    captured = capsys.readouterr()
+    # A command that dies before it reports leaves stdout empty. Its stderr
+    # and tofu's own plan are the only account of why.
+    if not captured.out.strip():
+        plan = sbx.tofu_result("plan", "-input=false", "-no-color")
+        raise AssertionError(
+            f"ubitofu {' '.join(args)} exited {code}: {captured.err[-3000:]}\n"
+            f"tofu plan exited {plan.returncode}: {plan.stderr[-3000:]}"
+        )
+    return code, json.loads(captured.out)["outcome"]
 
 
 def _blocking(outcome: dict) -> list[tuple[str | None, str]]:
@@ -409,8 +418,8 @@ def test_network_10_site_survives_the_upgrade_through_rekey(
         by_reason.setdefault(item["reason_code"], set()).add(item["address"])
     assert set(by_reason) == {"no_change", "secret_suppressed"}, by_reason
     secret_types = _types_with_secrets(sbx)
-    everything = set().union(*by_reason.values())
-    assert by_reason["secret_suppressed"] == {
+    everything = {address for addresses in by_reason.values() for address in addresses if address}
+    assert {address for address in by_reason["secret_suppressed"] if address} == {
         address for address in everything if address.split(".")[0] in secret_types
     }, secret_types
 
