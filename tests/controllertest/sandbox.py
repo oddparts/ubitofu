@@ -9,9 +9,10 @@ container. Production code paths under test never apply.
 import os
 import re
 import subprocess
+import time
 from pathlib import Path
 
-from .pins import PROVIDER_SOURCE, PROVIDER_VERSION
+from .pins import PROVIDER_SOURCE, PROVIDER_UPGRADE_FROM_VERSION, PROVIDER_VERSION
 from .support import RunningController
 
 _PROVIDERS_TF = """\
@@ -43,6 +44,43 @@ password_ref = "{password_var}"
 verify_tls = false
 workdir = "{workdir}"
 """
+
+
+def mirror_provider(directory: Path, attempts: int = 4, pause: float = 10.0) -> Path:
+    """Mirror the provider releases the scenarios install, once, and return a
+    tofu CLI config that makes the mirror tofu's only source for them.
+
+    Every sandbox's `tofu init` asked registry.terraform.io for the provider,
+    and one slow answer among a run's dozens failed a scenario. Only these
+    downloads still use the network, and each retries.
+    """
+    source = os.environ.get("UNIFI_TEST_PROVIDER_SOURCE", PROVIDER_SOURCE)
+    versions = {os.environ.get("UNIFI_TEST_PROVIDER_VERSION", PROVIDER_VERSION),
+                PROVIDER_UPGRADE_FROM_VERSION}
+    mirror = directory / "mirror"
+    for version in sorted(versions):
+        seed = directory / f"seed-{version}"
+        seed.mkdir(parents=True)
+        (seed / "main.tf").write_text(
+            "terraform {\n  required_providers {\n    unifi = {\n"
+            f'      source  = "{source}"\n      version = "{version}"\n'
+            "    }\n  }\n}\n")
+        for attempt in range(1, attempts + 1):
+            proc = subprocess.run(["tofu", "providers", "mirror", str(mirror)], cwd=str(seed),
+                                  capture_output=True, text=True)
+            if proc.returncode == 0:
+                break
+            if attempt == attempts:
+                raise RuntimeError(f"tofu providers mirror of {source} {version} exited "
+                                   f"{proc.returncode} {attempts} times:\n{proc.stderr}")
+            time.sleep(pause * attempt)
+    config = directory / "tofu.rc"
+    config.write_text(
+        "provider_installation {\n"
+        f'  filesystem_mirror {{\n    path    = "{mirror}"\n    include = ["{source}"]\n  }}\n'
+        f'  direct {{\n    exclude = ["{source}"]\n  }}\n'
+        "}\n")
+    return config
 
 
 class Sandbox:

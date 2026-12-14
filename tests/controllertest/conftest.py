@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 James Braid
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 from .adopt import adopt_fleet
 from .herder import run_fleet
-from .sandbox import Sandbox
+from .sandbox import Sandbox, mirror_provider
 from .support import (
     SEEDED,
     SIM,
@@ -98,9 +99,16 @@ def adopted_sim_fleet(sim_fleet):
 
 
 @pytest.fixture(scope="session")
-def plugin_cache(tmp_path_factory) -> Path:
+def plugin_cache(tmp_path_factory) -> Iterator[Path]:
+    """The run's provider cache, filled from a local mirror of the pinned
+    releases. TF_CLI_CONFIG_FILE reaches every tofu the run starts, the
+    sandboxes' and ubitofu's alike, so none asks the registry again."""
     cache = tmp_path_factory.mktemp("tf-plugin-cache")
-    return cache
+    config = mirror_provider(tmp_path_factory.mktemp("tf-provider-mirror"))
+    patch = pytest.MonkeyPatch()
+    patch.setenv("TF_CLI_CONFIG_FILE", str(config))
+    yield cache
+    patch.undo()
 
 
 @pytest.fixture
