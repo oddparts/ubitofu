@@ -18,62 +18,76 @@ not re-pull a tag it already holds, so a warm cache would silently run the
 build whose readiness this suite no longer waits for. The digest is what
 makes that impossible; the tag is kept for readability.
 
-Never use the sliding `latest` / `sim` / `seeded` tags. They follow the
-highest stable upstream version, so the next upstream release would become a
-controller-version jump hiding behind a tag that looks like a variant
-selector.
+Never use the sliding tags (`latest` / `sim` / `seeded`, and the UniFi OS
+lanes' `network10*` / `network11*`). They follow the highest upstream
+release, so the next one would become a controller-version jump hiding behind
+a tag that looks like a variant selector.
+
+unifi-containers publishes under ghcr.io/oddparts. A UniFi OS tag names the
+Network version first and the UniFi OS version second:
+`10.6.109-uos6.0.24-sim` is Network 10.6.109 on UniFi OS 6.0.24.
 """
 
+NETWORK_REPO = "ghcr.io/oddparts/unifi-network"
+UOS_REPO = "ghcr.io/oddparts/unifi-os-server"
+
 NETWORK_VERSION = "10.6.109"
-UOS_VERSION = "5.1.42"
+# UniFi OS Server from unifi-containers' network10 lane, and the Network app
+# that installer bundles. The image tag carries both.
+UOS_VERSION = "6.0.24"
+UOS_NETWORK_VERSION = "10.6.109"
 # The build behind each version pin, for the error message when a stale local
 # image is what actually booted.
-NETWORK_BUILD = "10.6.109-2"  # rev e016b11
-UOS_BUILD = "5.1.42-9"  # rev 2a87966, bundles Network 10.6.109
+NETWORK_BUILD = "10.6.109-5"  # git tag network/10.6.109-5
+UOS_BUILD = "6.0.24-2"  # git tag uos-network10/6.0.24-2
 # unifi-emu, which releases the herder binary and the synthetic device image
 # from one tag. The binary carries its matching image reference compiled in,
 # so pinning the version pins both halves and neither can float. No digest:
 # a unifi-emu release tag is immutable, never rebuilt in place.
 EMU_VERSION = "0.7.0"
 
-SEEDED_DIGEST = "sha256:8c28580d7dc0b1988e1b224a3496adfccdf8f06f44b795082b4271d6c766d349"
-SIM_DIGEST = "sha256:d80a24228de03f9d301dfbb845ebec9d641cff7b9a52645b2c6abd4540cd50a6"
-UOS_DIGEST = "sha256:880ff4aab1033eb6aea10db89a55a7498ae2d6fc181628656034f8b70714e5d8"
-UOS_SEEDED_DIGEST = "sha256:5adb8b76dd504cb1793554417398a03c5d39fd0f674c618c05ef39d55f045afd"
+# unifi-network:10.6.109-seeded
+SEEDED_DIGEST = "sha256:064952461b435a4fca25f7fb3435d67bc9ed2f5efbce983fae4dfbc41c5b7c74"
+# unifi-network:10.6.109-sim
+SIM_DIGEST = "sha256:a02e0a01da9868895efdeff6398f31e9110f91eaeacf3dd6a3f14a93c724e002"
+# unifi-os-server:10.6.109-uos6.0.24-sim
+UOS_DIGEST = "sha256:aea618f67fdf27aa16be13d7b1c2b420d40ad54ead7c8e8336101aed7004cf55"
+# unifi-os-server:10.6.109-uos6.0.24-seeded
+UOS_SEEDED_DIGEST = "sha256:3a6855d916ad342193e324ea31990a2e2fb9ba8a5f2fbf92085170da755f5152"
 
-SEEDED_IMAGE = f"ghcr.io/jamesbraid/unifi-network:{NETWORK_VERSION}-seeded@{SEEDED_DIGEST}"
-SIM_IMAGE = f"ghcr.io/jamesbraid/unifi-network:{NETWORK_VERSION}-sim@{SIM_DIGEST}"
-UOS_IMAGE = f"ghcr.io/jamesbraid/unifi-os-server:{UOS_VERSION}-sim@{UOS_DIGEST}"
+SEEDED_IMAGE = f"{NETWORK_REPO}:{NETWORK_VERSION}-seeded@{SEEDED_DIGEST}"
+SIM_IMAGE = f"{NETWORK_REPO}:{NETWORK_VERSION}-sim@{SIM_DIGEST}"
+UOS_IMAGE = f"{UOS_REPO}:{UOS_NETWORK_VERSION}-uos{UOS_VERSION}-sim@{UOS_DIGEST}"
 EMU_SYNTHETIC_IMAGE = f"ghcr.io/oddparts/unifi-emu:{EMU_VERSION}"
 # The owner-seeded UOS variant: headless 443 login (unifi-core /api/setup),
 # real empty site, no 7443 direct port. Its own flavor, distinct from the
 # -sim UOS above — the native-dialect (443) test target.
 UOS_SEEDED_IMAGE = (
-    f"ghcr.io/jamesbraid/unifi-os-server:{UOS_VERSION}-seeded@{UOS_SEEDED_DIGEST}"
+    f"{UOS_REPO}:{UOS_NETWORK_VERSION}-uos{UOS_VERSION}-seeded@{UOS_SEEDED_DIGEST}"
 )
 
-# UniFi OS Server 6, the Network 11 line. Its own version pin: UOS 6 is a
-# release candidate bundling a different Network major, so it moves
-# independently of the UOS 5 pin above. The `rc-` tags are what
-# unifi-containers publishes for a release candidate; like every other tag
-# here they are pinned by digest.
-UOS6_VERSION = "6.0.21"
-UOS6_BUILD = "6.0.21-8"  # rev 2a87966
-# The Network app each UOS 6 image runs. -rc-seeded boots straight onto
-# Network 11; -rc-upgrade boots onto the 10.6 release with 11 staged beside
-# it, because Network 11 re-keys object ids only when it migrates an existing
-# 10.x database, which a fresh install never shows.
-UOS6_NETWORK_VERSION = "11.0.104"
+# The Network 11 line: unifi-containers' network11 lane, UniFi OS 6 with a
+# Network 11 chosen by hand. Its own version pin, because the lane moves
+# independently of the network10 lane above.
+UOS6_VERSION = "6.0.24"
+UOS6_BUILD = "6.0.24-2"  # git tag uos-network11/6.0.24-2
+# The Network app each image runs. -seeded boots straight onto Network 11;
+# -upgrade boots onto the 10.6 release with 11 staged beside it, because
+# Network 11 re-keys object ids only when it migrates an existing 10.x
+# database, which a fresh install never shows.
+UOS6_NETWORK_VERSION = "11.1.61"
 UOS6_UPGRADE_FROM_VERSION = "10.6.109"
 
-UOS6_SEEDED_DIGEST = "sha256:6f3277296df59ee35ad12aa8c5aca079a7347459c919376fb2974ff0e9a7f81e"
-UOS6_UPGRADE_DIGEST = "sha256:a0f24d1ddb152ffb0de3a6cd3e179258d146142995128c27aa7d621ff48b074d"
+# unifi-os-server:11.1.61-uos6.0.24-seeded
+UOS6_SEEDED_DIGEST = "sha256:56199c44b76d9f2139602271b013cfd17fdb5cc1b7698e3632a53dc942f0fa50"
+# unifi-os-server:11.1.61-uos6.0.24-upgrade
+UOS6_UPGRADE_DIGEST = "sha256:8daca7ad434b30487857389b4667c1a93b5cc5f0a74fc326c3cbeb86c1f5d3df"
 
 UOS6_SEEDED_IMAGE = (
-    f"ghcr.io/jamesbraid/unifi-os-server:{UOS6_VERSION}-rc-seeded@{UOS6_SEEDED_DIGEST}"
+    f"{UOS_REPO}:{UOS6_NETWORK_VERSION}-uos{UOS6_VERSION}-seeded@{UOS6_SEEDED_DIGEST}"
 )
 UOS6_UPGRADE_IMAGE = (
-    f"ghcr.io/jamesbraid/unifi-os-server:{UOS6_VERSION}-rc-upgrade@{UOS6_UPGRADE_DIGEST}"
+    f"{UOS_REPO}:{UOS6_NETWORK_VERSION}-uos{UOS6_VERSION}-upgrade@{UOS6_UPGRADE_DIGEST}"
 )
 
 #: Port the images serve their readiness verdict on: GET /readyz, 200 once

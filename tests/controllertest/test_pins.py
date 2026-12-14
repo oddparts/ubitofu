@@ -9,6 +9,7 @@ from . import pins
 def test_versions_are_semver():
     assert re.fullmatch(r"\d+\.\d+\.\d+", pins.NETWORK_VERSION)
     assert re.fullmatch(r"\d+\.\d+\.\d+", pins.UOS_VERSION)
+    assert re.fullmatch(r"\d+\.\d+\.\d+", pins.UOS_NETWORK_VERSION)
     assert re.fullmatch(r"\d+\.\d+\.\d+", pins.UOS6_VERSION)
     assert re.fullmatch(r"\d+\.\d+\.\d+", pins.UOS6_NETWORK_VERSION)
     assert re.fullmatch(r"\d+\.\d+\.\d+", pins.UOS6_UPGRADE_FROM_VERSION)
@@ -34,7 +35,7 @@ def test_builds_belong_to_their_version():
 
 
 def test_the_upgrade_crosses_into_network_11():
-    # The -rc-upgrade image exists to show the 10.x-to-11 re-key; an upgrade
+    # The -upgrade image exists to show the 10.x-to-11 re-key; an upgrade
     # that stays on one major would migrate nothing.
     assert pins.UOS6_UPGRADE_FROM_VERSION.split(".")[0] == "10"
     assert pins.UOS6_NETWORK_VERSION.split(".")[0] == "11"
@@ -78,32 +79,35 @@ def test_images_are_digest_pinned():
 
 
 def test_no_image_uses_a_sliding_tag():
-    # `latest` / `sim` / `seeded` follow the highest stable upstream version,
-    # which is no longer the one pinned here — using one would jump the
-    # controller version behind what looks like a variant selector.
+    # `latest` / `sim` / `seeded` and the UniFi OS lane names follow the
+    # highest upstream release, which is no longer the one pinned here — using
+    # one would jump the controller version behind what looks like a variant
+    # selector. A versioned tag always starts with a digit.
     for image in (pins.SEEDED_IMAGE, pins.SIM_IMAGE, pins.UOS_IMAGE, pins.UOS_SEEDED_IMAGE,
                   pins.UOS6_SEEDED_IMAGE, pins.UOS6_UPGRADE_IMAGE):
         tag = image.split("@", 1)[0].rsplit(":", 1)[1]
-        assert tag not in ("latest", "sim", "seeded", "rc-seeded", "rc-upgrade"), image
+        assert re.match(r"\d+\.\d+\.\d+-", tag), image
 
 
 def test_images_derive_from_pins():
-    net = "ghcr.io/jamesbraid/unifi-network"
-    uos = "ghcr.io/jamesbraid/unifi-os-server"
+    net = "ghcr.io/oddparts/unifi-network"
+    uos = "ghcr.io/oddparts/unifi-os-server"
     assert pins.SEEDED_IMAGE == (
         f"{net}:{pins.NETWORK_VERSION}-seeded@{pins.SEEDED_DIGEST}"
     )
     assert pins.SIM_IMAGE == f"{net}:{pins.NETWORK_VERSION}-sim@{pins.SIM_DIGEST}"
-    assert pins.UOS_IMAGE == f"{uos}:{pins.UOS_VERSION}-sim@{pins.UOS_DIGEST}"
+    assert pins.UOS_IMAGE == (
+        f"{uos}:{pins.UOS_NETWORK_VERSION}-uos{pins.UOS_VERSION}-sim@{pins.UOS_DIGEST}"
+    )
     assert pins.EMU_SYNTHETIC_IMAGE == f"ghcr.io/oddparts/unifi-emu:{pins.EMU_VERSION}"
     assert pins.UOS_SEEDED_IMAGE == (
-        f"{uos}:{pins.UOS_VERSION}-seeded@{pins.UOS_SEEDED_DIGEST}"
+        f"{uos}:{pins.UOS_NETWORK_VERSION}-uos{pins.UOS_VERSION}-seeded@{pins.UOS_SEEDED_DIGEST}"
     )
     assert pins.UOS6_SEEDED_IMAGE == (
-        f"{uos}:{pins.UOS6_VERSION}-rc-seeded@{pins.UOS6_SEEDED_DIGEST}"
+        f"{uos}:{pins.UOS6_NETWORK_VERSION}-uos{pins.UOS6_VERSION}-seeded@{pins.UOS6_SEEDED_DIGEST}"
     )
     assert pins.UOS6_UPGRADE_IMAGE == (
-        f"{uos}:{pins.UOS6_VERSION}-rc-upgrade@{pins.UOS6_UPGRADE_DIGEST}"
+        f"{uos}:{pins.UOS6_NETWORK_VERSION}-uos{pins.UOS6_VERSION}-upgrade@{pins.UOS6_UPGRADE_DIGEST}"
     )
 
 
@@ -123,8 +127,8 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 _SERVICES = _REPO_ROOT / ".github" / "workflows" / "ci.yml"
 _GHA = _REPO_ROOT / ".github" / "workflows" / "controller-tests.yml"
 
-_NETWORK_TAG_RE = re.compile(r"ghcr\.io/jamesbraid/unifi-network:(\S+)")
-_UOS_TAG_RE = re.compile(r"ghcr\.io/jamesbraid/unifi-os-server:(\S+)")
+_NETWORK_TAG_RE = re.compile(r"ghcr\.io/oddparts/unifi-network:(\S+)")
+_UOS_TAG_RE = re.compile(r"ghcr\.io/oddparts/unifi-os-server:(\S+)")
 _HERDER_ACTION_RE = re.compile(
     r"oddparts/unifi-emu/\.github/actions/install-herder@v(\S+)"
 )
@@ -173,17 +177,17 @@ def test_ci_image_references_carry_the_pinned_digest():
     assert seen, "expected at least one digest-pinned unifi-network reference in CI"
 
 
-def test_uos_image_tag_starts_with_pins_uos_version_in_gha():
+def test_uos_image_tag_names_the_pinned_versions_in_gha():
     # UOS only ever runs in controller-tests.yml (ci.yml's services are
     # seeded/sim only — the suite there is filtered "controller and not
     # uos") — a unifi-os-server tag has no business appearing in ci.yml
     # at all. The GHA workflow itself boots UOS via
     # testcontainers off pins.py with no literal tag today, same as the
     # network image above — this loop is the forward guard.
+    prefix = f"{pins.UOS_NETWORK_VERSION}-uos{pins.UOS_VERSION}"
     for tag in _UOS_TAG_RE.findall(_GHA.read_text()):
-        assert tag.startswith(pins.UOS_VERSION), (
-            f"{_GHA}: unifi-os-server tag {tag!r} does not start with "
-            f"pins.UOS_VERSION {pins.UOS_VERSION!r}"
+        assert tag.startswith(prefix), (
+            f"{_GHA}: unifi-os-server tag {tag!r} does not start with {prefix!r}"
         )
     assert not _UOS_TAG_RE.search(_SERVICES.read_text()), (
         f"{_SERVICES}: unexpected unifi-os-server reference "

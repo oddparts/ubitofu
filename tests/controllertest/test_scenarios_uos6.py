@@ -4,7 +4,7 @@
 
 Network 11 moves the controller to PostgreSQL and re-keys every 24-hex
 ObjectId to a UUID, but only when it migrates an existing 10.x database. So
-the -rc-upgrade image boots on 10.6 with 11 staged beside it, and the
+the -upgrade image boots on 10.6 with 11 staged beside it, and the
 scenario upgrades it in place after ubitofu has adopted the site. The image
 records the migrator's own old-to-new id table, which is what lets the
 scenario check that rekey mapped each object to the right UUID and not just
