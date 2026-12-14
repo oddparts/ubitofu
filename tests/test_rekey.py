@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import subprocess
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
@@ -18,7 +19,7 @@ from ubitofu.enumerator import ControllerObject
 from ubitofu.errors import TofuExecutionError
 from ubitofu.module_index import ModuleIndex, index_effective_module
 from ubitofu.outcomes import decode_receipt, exit_code, render_human, render_json
-from ubitofu.reconcile_model import ControllerRecord, StateDocument
+from ubitofu.reconcile_model import ActionVector, ControllerRecord, StateDocument
 from ubitofu.references import _block
 from ubitofu.rekey import (
     STALE_ID_SUMMARY,
@@ -29,12 +30,14 @@ from ubitofu.rekey import (
     _at,
     _check_learned,
     _id_pairs,
+    _plan_around,
     _unambiguous,
     collect_rekey_inputs,
     plan_rekey,
     refused_addresses,
     rekey_outcome,
 )
+from ubitofu.runtime import RuntimeSession, runtime_session
 from ubitofu.tofu_json import (
     PlanDiagnostic,
     parse_plan_diagnostics,
@@ -42,6 +45,7 @@ from ubitofu.tofu_json import (
     parse_provider_schema,
     parse_state_document,
 )
+from ubitofu.tofu_runner import TofuRunner
 from ubitofu.values import FrozenObject, freeze_value
 
 _FIXTURES = Path(__file__).parent / "fixtures"
@@ -893,12 +897,40 @@ def test_only_object_ids_of_rekeyable_types_are_mapped(tmp_path: Path) -> None:
 _PULLED = _json("state.pull.json")
 
 
+def _replanned() -> object:
+    """What show -json renders for a plan run against state without the policy."""
+    plan = _json("rehomed.plan.json")
+    assert isinstance(plan, dict)
+    module = plan["prior_state"]["values"]["root_module"]
+    module["resources"] = [row for row in module["resources"] if row["address"] != _POLICY]
+    return plan
+
+
+def _tree(root: Path) -> dict[str, tuple[int, bytes | None]]:
+    """Every path under *root* with its permission bits, and a file's bytes."""
+    found: dict[str, tuple[int, bytes | None]] = {}
+    for path in sorted(root.rglob("*")):
+        facts = path.lstat()
+        found[path.relative_to(root).as_posix()] = (
+            facts.st_mode & 0o777,
+            path.read_bytes() if path.is_file() else None,
+        )
+    return found
+
+
 def _runner(
-    tmp_path: Path,
+    session: RuntimeSession,
     plans: list[tuple[int, tuple[PlanDiagnostic, ...]]],
     state: object = _PULLED,
+    *,
+    fail: str | None = None,
 ) -> tuple[list[tuple[str, object]], SimpleNamespace]:
+    """A runner whose replan records what it ran and what its workspace held.
+
+    *fail* names the replan step that fails the way tofu does.
+    """
     calls: list[tuple[str, object]] = []
+    seen: dict[str, object] = {}
 
     def plan_diagnostics(
         *, out: Path, exclude: tuple[str, ...] = ()
@@ -906,24 +938,50 @@ def _runner(
         calls.append(("plan", exclude))
         assert not out.exists()
         out.write_text("partial")
+        out.chmod(0o600)
         return plans.pop(0)
 
     def show_json(path: Path) -> object:
         calls.append(("show", path))
         return _json("rehomed.plan.json")
 
+    def relocated(*, workdir: Path, env: Mapping[str, str]) -> SimpleNamespace:
+        seen.update(workdir=workdir, env=dict(env))
+
+        def init(*, plugin_dir: Path) -> None:
+            calls.append(("init", plugin_dir))
+            seen["tree"] = _tree(session.scratch_path)
+            if fail == "init":
+                raise TofuExecutionError("init", 1, "execution failed", ("Failed to install",))
+
+        def replan_show(path: Path) -> object:
+            calls.append(("show", path))
+            if fail == "show":
+                raise TofuExecutionError("show", 1, "execution failed", ("Failed to marshal",))
+            return _replanned()
+
+        return SimpleNamespace(
+            init=init, plan_diagnostics=plan_diagnostics, show_json=replan_show
+        )
+
     return calls, SimpleNamespace(
-        plan_path=tmp_path / "private.tfplan",
+        plan_path=session.plan_path,
         plan_diagnostics=plan_diagnostics,
         pull_state=lambda: state,
         show_json=show_json,
         providers_schema=lambda: json.loads(
             (_FIXTURES / "references" / "schema.json").read_text()
         ),
+        relocated=relocated,
+        seen=seen,
     )
 
 
 _CONTROLLER = object()
+_REFUSED_PLANS: list[tuple[int, tuple[PlanDiagnostic, ...]]] = [
+    (1, (PlanDiagnostic(STALE_ID_SUMMARY, _POLICY),)),
+    (2, ()),
+]
 
 
 def _enumerated(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -942,21 +1000,31 @@ def _enumerated(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+@pytest.fixture
+def module_dir(tmp_path: Path) -> Path:
+    workdir = tmp_path / "module"
+    workdir.mkdir()
+    shutil.copy(_REKEY / "before.tf", workdir / "main.tf")
+    return workdir
+
+
 def test_collection_plans_again_around_the_refused_addresses(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    module_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Catches a refused object stopping the drift of everything else."""
     _enumerated(monkeypatch)
-    module_dir = tmp_path / "module"
-    module_dir.mkdir()
-    shutil.copy(_REKEY / "before.tf", module_dir / "main.tf")
-    calls, runner = _runner(
-        tmp_path, [(1, (PlanDiagnostic(STALE_ID_SUMMARY, _POLICY),)), (2, ())]
-    )
+    monkeypatch.delenv("TF_DATA_DIR", raising=False)
 
-    inputs = collect_rekey_inputs(controller=_CONTROLLER, runner=runner, workdir=module_dir)  # type: ignore[arg-type]
+    with runtime_session(module_dir) as session:
+        calls, runner = _runner(session, list(_REFUSED_PLANS))
+        inputs = collect_rekey_inputs(controller=_CONTROLLER, runner=runner, session=session)  # type: ignore[arg-type]
 
-    assert calls == [("plan", ()), ("plan", (_POLICY,)), ("show", tmp_path / "private.tfplan")]
+    assert calls == [
+        ("plan", ()),
+        ("init", session.scratch_path / "providers"),
+        ("plan", (_POLICY,)),
+        ("show", session.plan_path),
+    ]
     assert inputs.refused == (_POLICY,)
     assert {item.source_path for item in inputs.module.resources} == {PurePosixPath("main.tf")}
     assert inputs.records == tuple(
@@ -967,52 +1035,361 @@ def test_collection_plans_again_around_the_refused_addresses(
     # raw state does not hold and rekey never reads.
     shown = parse_state_document(_json("state.json"))
     assert inputs.state == replace(shown, sensitive_values=())
-    assert inputs.plan == parse_plan_document(_json("rehomed.plan.json"))
+    assert inputs.plan == parse_plan_document(_replanned())
     assert inputs.schema == _SCHEMA
     assert len(inputs.controller_digest) == 64
+    # The refused policy is read from pulled state, so a replan that never
+    # saw it still migrates it.
     assert plan_rekey(inputs).candidates == (
         (PurePosixPath("main.tf"), (_REKEY / "after.tf").read_bytes()),
     )
 
 
+def test_the_replan_state_is_the_pulled_state_without_the_refused_instances(
+    module_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Catches a refused instance reaching the replan, where show -json would refuse it."""
+    _enumerated(monkeypatch)
+    pulled = _json("state.pull.json")
+    assert isinstance(pulled, dict)
+    # A second instance of the refused resource's neighbour must survive.
+    policies = next(row for row in pulled["resources"] if row["type"] == "unifi_firewall_policy")
+    kept = {**policies, "name": "kept", "instances": policies["instances"] * 2}
+    kept["instances"] = [
+        {**instance, "index_key": key}
+        for instance, key in zip(kept["instances"], ("a", "b"), strict=True)
+    ]
+    pulled["resources"].append(kept)
+
+    with runtime_session(module_dir) as session:
+        _, runner = _runner(session, list(_REFUSED_PLANS), state=pulled)
+        collect_rekey_inputs(controller=_CONTROLLER, runner=runner, session=session)  # type: ignore[arg-type]
+
+    tree = runner.seen["tree"]
+    assert isinstance(tree, dict)
+    _, stored = tree["terraform.tfstate"]
+    assert isinstance(stored, bytes)
+    expected = {
+        **pulled,
+        "resources": [row for row in pulled["resources"] if row is not policies],
+    }
+    assert json.loads(stored) == expected
+
+
+def test_the_replan_workspace_is_a_private_copy_with_a_local_backend(
+    module_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Catches the replan touching the operator's backend or state, or leaving anything readable."""
+    _enumerated(monkeypatch)
+    lock = b'provider "registry.opentofu.org/x/y" {}\n'
+    (module_dir / ".terraform.lock.hcl").write_bytes(lock)
+    (module_dir / "site.auto.tfvars").write_bytes(b'site = "default"\n')
+    (module_dir / "site.tfvars.json").write_bytes(b"{}")
+    (module_dir / "extra.tofu").write_bytes(b"")
+    (module_dir / "terraform.tfstate").write_bytes(b"{}")
+    (module_dir / "notes.txt").write_bytes(b"")
+    (module_dir / "sub").mkdir()
+    (module_dir / "sub" / "ignored.tf").write_bytes(b"")
+    monkeypatch.setenv("TF_VAR_password", "hunter22")
+    monkeypatch.setenv("TF_WORKSPACE", "operator")
+    monkeypatch.setenv("TF_CLI_ARGS_init", "-backend-config=operator.hcl")
+    monkeypatch.setenv("TF_PLUGIN_CACHE_DIR", "/operator/cache")
+
+    with runtime_session(module_dir) as session:
+        _, runner = _runner(session, list(_REFUSED_PLANS))
+        collect_rekey_inputs(controller=_CONTROLLER, runner=runner, session=session)  # type: ignore[arg-type]
+        scratch = session.scratch_path
+
+    main = (module_dir / "main.tf").read_bytes()
+    backend = b'terraform {\n  backend "local" {\n    path = "../terraform.tfstate"\n  }\n}\n'
+    tree = runner.seen["tree"]
+    assert isinstance(tree, dict)
+    assert {name: value for name, value in tree.items() if name != "terraform.tfstate"} == {
+        "module": (0o700, None),
+        "module/.terraform.lock.hcl": (0o600, lock),
+        "module/extra.tofu": (0o600, b""),
+        "module/main.tf": (0o600, main),
+        "module/site.auto.tfvars": (0o600, b'site = "default"\n'),
+        "module/site.tfvars.json": (0o600, b"{}"),
+        "module/zz_ubitofu_scratch_override.tf": (0o600, backend),
+        "providers": (0o700, None),
+    }
+    assert tree["terraform.tfstate"][0] == 0o600
+    assert runner.seen["workdir"] == scratch / "module"
+    env = runner.seen["env"]
+    assert isinstance(env, dict)
+    assert env["TF_DATA_DIR"] == str(scratch / "data")
+    assert env["TF_VAR_password"] == "hunter22"
+    assert not {"TF_WORKSPACE", "TF_CLI_ARGS_init", "TF_PLUGIN_CACHE_DIR"} & set(env)
+
+
+@pytest.mark.parametrize("data_dir", ["default", "relative", "absolute"])
+def test_the_replan_installs_only_the_providers_the_workdir_installed(
+    tmp_path: Path, module_dir: Path, monkeypatch: pytest.MonkeyPatch, data_dir: str
+) -> None:
+    """Catches the replan's init reading from anywhere but the workdir's own install."""
+    _enumerated(monkeypatch)
+    if data_dir == "default":
+        monkeypatch.delenv("TF_DATA_DIR", raising=False)
+        installed = module_dir / ".terraform" / "providers"
+    elif data_dir == "relative":
+        # Relative to the workdir, where tofu runs.
+        monkeypatch.setenv("TF_DATA_DIR", "state-dir")
+        installed = module_dir / "state-dir" / "providers"
+    else:
+        installed = tmp_path / "elsewhere" / "providers"
+        monkeypatch.setenv("TF_DATA_DIR", str(installed.parent))
+    installed.mkdir(parents=True)
+
+    with runtime_session(module_dir) as session:
+        calls, runner = _runner(session, list(_REFUSED_PLANS))
+        collect_rekey_inputs(controller=_CONTROLLER, runner=runner, session=session)  # type: ignore[arg-type]
+
+    assert ("init", installed) in calls
+    tree = runner.seen["tree"]
+    assert isinstance(tree, dict)
+    assert "providers" not in tree
+
+
+@pytest.mark.parametrize("fail", ["init", "plan", "show", "caller"])
+def test_the_replan_workspace_never_outlives_collection(
+    module_dir: Path, monkeypatch: pytest.MonkeyPatch, fail: str
+) -> None:
+    """Catches a copy of state left behind when the replan, or anything after it, fails."""
+    _enumerated(monkeypatch)
+    plans = list(_REFUSED_PLANS)
+    if fail == "plan":
+        plans[1] = (1, ())
+    if fail == "caller":
+
+        def schema(value: object) -> None:
+            raise RuntimeError("after the replan")
+
+        monkeypatch.setattr("ubitofu.rekey.parse_provider_schema", schema)
+
+    with runtime_session(module_dir) as session:
+        _, runner = _runner(session, plans, fail=fail)
+        with pytest.raises((TofuExecutionError, RuntimeError)):
+            collect_rekey_inputs(controller=_CONTROLLER, runner=runner, session=session)  # type: ignore[arg-type]
+        assert "tree" in runner.seen
+        assert not session.scratch_path.exists()
+        assert {path.name for path in session.run_root.iterdir()} <= {
+            ".ubitofu-manifest",
+            "tf.plan",
+        }
+
+
+def test_a_successful_replan_leaves_no_workspace_behind(
+    module_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Catches the workspace outliving the replan that needed it."""
+    _enumerated(monkeypatch)
+
+    with runtime_session(module_dir) as session:
+        _, runner = _runner(session, list(_REFUSED_PLANS))
+        collect_rekey_inputs(controller=_CONTROLLER, runner=runner, session=session)  # type: ignore[arg-type]
+        assert "tree" in runner.seen
+        assert not session.scratch_path.exists()
+
+
+@pytest.mark.parametrize(
+    ("fail", "plans", "expected"),
+    [
+        ("init", _REFUSED_PLANS, ("init", 1, ("Failed to install",))),
+        (
+            None,
+            [_REFUSED_PLANS[0], (1, (PlanDiagnostic("Invalid reference", "unifi_wlan.iot"),))],
+            ("plan", 1, ("Invalid reference",)),
+        ),
+        ("show", _REFUSED_PLANS, ("show", 1, ("Failed to marshal",))),
+    ],
+)
+def test_a_failed_replan_says_so_and_keeps_what_tofu_said(
+    module_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fail: str | None,
+    plans: list[tuple[int, tuple[PlanDiagnostic, ...]]],
+    expected: tuple[str, int, tuple[str, ...]],
+) -> None:
+    """Catches a replan failure reading as the operator's own plan failing, or losing its cause."""
+    _enumerated(monkeypatch)
+
+    with runtime_session(module_dir) as session:
+        _, runner = _runner(session, list(plans), fail=fail)
+        with pytest.raises(TofuExecutionError) as caught:
+            collect_rekey_inputs(controller=_CONTROLLER, runner=runner, session=session)  # type: ignore[arg-type]
+
+    error = caught.value
+    assert (error.command, error.exit_code, error.detail) == expected
+    assert error.reason == "scratch replan failed"
+    assert str(error).startswith(f"tofu {expected[0]} failed (exit 1): scratch replan failed; ")
+
+
+def test_a_failed_replan_never_echoes_a_secret(
+    module_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Catches an input variable's value reaching the error through a diagnostic summary."""
+    _enumerated(monkeypatch)
+    monkeypatch.setenv("TF_VAR_password", "hunter22")
+    plans = [_REFUSED_PLANS[0], (1, (PlanDiagnostic("Bad password hunter22", None),))]
+
+    with runtime_session(module_dir) as session:
+        _, runner = _runner(session, plans)
+        with pytest.raises(TofuExecutionError) as caught:
+            collect_rekey_inputs(controller=_CONTROLLER, runner=runner, session=session)  # type: ignore[arg-type]
+
+    assert caught.value.detail == ("Bad password [redacted]",)
+
+
+def test_state_without_resources_replans_as_it_was_pulled(
+    module_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Catches state with no resource list failing to reach the replan."""
+    _enumerated(monkeypatch)
+    pulled = {"version": 4, "serial": 1, "lineage": "l", "outputs": {}}
+
+    with runtime_session(module_dir) as session:
+        _, runner = _runner(session, list(_REFUSED_PLANS), state=pulled)
+        collect_rekey_inputs(controller=_CONTROLLER, runner=runner, session=session)  # type: ignore[arg-type]
+
+    tree = runner.seen["tree"]
+    assert isinstance(tree, dict)
+    _, stored = tree["terraform.tfstate"]
+    assert isinstance(stored, bytes)
+    assert json.loads(stored) == {**pulled, "resources": []}
+
+
+def test_a_refusal_without_state_replans_with_no_state_file(
+    module_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Catches an empty workdir's replan failing to write state it does not have."""
+    _enumerated(monkeypatch)
+
+    with runtime_session(module_dir) as session:
+        calls, runner = _runner(session, list(_REFUSED_PLANS), state=None)
+        collect_rekey_inputs(controller=_CONTROLLER, runner=runner, session=session)  # type: ignore[arg-type]
+
+    tree = runner.seen["tree"]
+    assert isinstance(tree, dict)
+    assert "terraform.tfstate" not in tree
+    assert [call[0] for call in calls] == ["plan", "init", "plan", "show"]
+
+
 def test_collection_without_a_refusal_plans_once(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    module_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Catches a clean plan being planned twice, or an empty state failing to parse."""
     _enumerated(monkeypatch)
-    calls, runner = _runner(tmp_path, [(2, ())], state=None)
+    monkeypatch.setattr(
+        "ubitofu.rekey.scratch_workspace",
+        lambda session: pytest.fail("a clean plan built a scratch workspace"),
+    )
 
-    inputs = collect_rekey_inputs(controller=_CONTROLLER, runner=runner, workdir=tmp_path)  # type: ignore[arg-type]
+    with runtime_session(module_dir) as session:
+        calls, runner = _runner(session, [(2, ())], state=None)
+        inputs = collect_rekey_inputs(controller=_CONTROLLER, runner=runner, session=session)  # type: ignore[arg-type]
 
-    assert [call[0] for call in calls] == ["plan", "show"]
+    assert calls == [("plan", ()), ("show", session.plan_path)]
+    assert "workdir" not in runner.seen
     assert inputs.refused == ()
     assert inputs.state == StateDocument(())
+    assert inputs.plan == parse_plan_document(_json("rehomed.plan.json"))
 
 
-def test_collection_fails_when_the_second_plan_still_errors(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Catches a plan that fails for another reason being read as complete."""
-    _enumerated(monkeypatch)
-    _, runner = _runner(
-        tmp_path, [(1, (PlanDiagnostic(STALE_ID_SUMMARY, _POLICY),)), (1, ())]
-    )
-
-    with pytest.raises(TofuExecutionError) as caught:
-        collect_rekey_inputs(controller=_CONTROLLER, runner=runner, workdir=tmp_path)  # type: ignore[arg-type]
-    assert (caught.value.command, caught.value.exit_code, caught.value.reason) == (
-        "plan",
-        1,
-        "plan reported errors",
-    )
-
-
-def test_collection_needs_a_runtime_owned_plan_path(tmp_path: Path) -> None:
+def test_collection_needs_a_runtime_owned_plan_path(module_dir: Path) -> None:
     """Catches the plan being written anywhere but the private run directory."""
     runner = SimpleNamespace(plan_path=None)
 
-    with pytest.raises(ValueError, match="^id migration plan path is not runtime-owned$"):
-        collect_rekey_inputs(controller=_CONTROLLER, runner=runner, workdir=tmp_path)  # type: ignore[arg-type]
+    with runtime_session(module_dir) as session:
+        with pytest.raises(ValueError, match="^id migration plan path is not runtime-owned$"):
+            collect_rekey_inputs(controller=_CONTROLLER, runner=runner, session=session)  # type: ignore[arg-type]
+
+
+_TERRAFORM_DATA = b"""resource "terraform_data" "refused" {
+  input = "old"
+}
+
+resource "terraform_data" "dependent" {
+  input = terraform_data.refused.output
+}
+
+resource "terraform_data" "kept" {
+  input = "kept"
+}
+"""
+
+
+@pytest.mark.skipif(shutil.which("tofu") is None, reason="OpenTofu is unavailable")
+def test_real_opentofu_replans_around_state_its_provider_cannot_render(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Catches the replan needing a registry, or rendering an excluded object's stale schema.
+
+    An excluded object keeps the schema version an older provider stored, and
+    show -json refuses any plan whose prior state holds it. A built-in
+    resource stored at a version its provider does not serve stands in for a
+    UniFi object an older provider wrote. A proxy nothing listens on fails
+    every download, so the replan's init proves it never needed one.
+    """
+    module = tmp_path / "module"
+    module.mkdir()
+    (module / "main.tf").write_bytes(_TERRAFORM_DATA)
+    for name in ("TF_DATA_DIR", "TF_WORKSPACE", "TF_CLI_ARGS", "TF_CLI_ARGS_init"):
+        monkeypatch.delenv(name, raising=False)
+
+    def tofu(*args: str) -> None:
+        done = subprocess.run(
+            ["tofu", *args, "-input=false", "-no-color"],
+            cwd=module,
+            capture_output=True,
+            text=True,
+        )
+        assert done.returncode == 0, done.stdout + done.stderr
+
+    tofu("init")
+    tofu("apply", "-auto-approve")
+    stored = json.loads((module / "terraform.tfstate").read_text())
+    for row in stored["resources"]:
+        if row["name"] == "refused":
+            row["instances"][0]["schema_version"] = 1
+    (module / "terraform.tfstate").write_text(json.dumps(stored))
+    changed = _TERRAFORM_DATA.replace(b'input = "kept"', b'input = "changed"')
+    (module / "main.tf").write_bytes(changed)
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:9")
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
+    before = _tree(module)
+    refused = ("terraform_data.refused",)
+
+    with runtime_session(module) as session:
+        runner = TofuRunner(workdir=session.workdir, plan_path=session.plan_path)
+        # The plan that fails today: around the refusal, in the workdir.
+        assert runner.plan_diagnostics(out=session.plan_path, exclude=refused)[0] == 2
+        with pytest.raises(TofuExecutionError) as caught:
+            runner.show_json(session.plan_path)
+        assert "schema version 1" in str(caught.value)
+        session.plan_path.unlink()
+
+        rendered = _plan_around(
+            runner,
+            session.plan_path,
+            session=session,
+            pulled=runner.pull_state(),
+            refused=refused,
+        )
+        assert not session.scratch_path.exists()
+
+    plan = parse_plan_document(rendered)
+    assert [address.absolute for address, _ in plan.refreshed_state.resources] == [
+        "terraform_data.dependent",
+        "terraform_data.kept",
+    ]
+    assert [(change.address.absolute, change.action) for change in plan.changes] == [
+        ("terraform_data.kept", ActionVector.UPDATE)
+    ]
+    # Nothing outside ubitofu's own private directory changed.
+    assert {
+        name: value for name, value in _tree(module).items() if not name.startswith(".ubitofu")
+    } == before
 
 
 @pytest.mark.parametrize(

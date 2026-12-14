@@ -119,7 +119,7 @@ def run_rekey(*, cfg: Config, write: bool) -> CommandOutcome:
             )
             preview = plan_rekey(
                 collect_rekey_inputs(
-                    controller=controller, runner=runner, workdir=session.workdir
+                    controller=controller, runner=runner, session=session
                 )
             )
             commit = write and not preview.blocked and bool(preview.candidates)

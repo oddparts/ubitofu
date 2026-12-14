@@ -182,6 +182,13 @@ firewall policy matches on its name, both zones, and its index, and a
 WireGuard peer on its public key within its server. A match must be unique
 on both sides. Anything ambiguous exits 3 and nothing is written.
 
+The plan around the refused addresses runs in a private copy of the module
+under `.ubitofu`, against a local copy of state without the refused objects.
+OpenTofu cannot render a plan that skips an object stored under an older
+provider's schema version, so the copy leaves them out. It installs the
+providers the workdir already installed, never downloads one, and never
+touches the real backend. It is deleted when `rekey` finishes or fails.
+
 Objects the module does not manage, such as the built-in firewall zones, move
 too, and committed HCL may hold their old ids as literals. ubitofu learns
 where they went from the objects it does know: a reference attribute that

@@ -27,6 +27,7 @@ names the state commands the operator runs.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
@@ -36,7 +37,7 @@ from typing import Literal, TypeAlias, cast
 from .controller import Controller
 from .controller_projection import build_controller_snapshot
 from .enumerator import enumerate_controller
-from .errors import TofuExecutionError
+from .errors import TofuExecutionError, redact_diagnostics
 from .id_migration import (
     IdFinding,
     IdMigrationPlan,
@@ -73,8 +74,10 @@ from .references import (
     plan_references,
     reference_targets,
 )
+from .runtime import RuntimeSession, scratch_workspace
 from .tofu_json import (
     PlanDiagnostic,
+    _pulled_address,
     parse_plan_document,
     parse_provider_schema,
     parse_pulled_state,
@@ -85,6 +88,14 @@ from .values import FrozenObject, FrozenValue, freeze_value
 # The provider's error for an id the controller no longer resolves and which
 # it cannot re-home to exactly one object.
 STALE_ID_SUMMARY = "Stale Pre-Network-11 ID"
+# The scratch replan's backend, named to sort after any override file the
+# module has, since the last override of a block wins.
+_SCRATCH_BACKEND = "zz_ubitofu_scratch_override.tf"
+# What OpenTofu reads from a root module: its configuration, the variable
+# files it loads by name, and the lock file. Local state stays behind, since
+# init offers to migrate a terraform.tfstate it finds beside a new backend.
+_MODULE_SUFFIXES = (".tf", ".tf.json", ".tofu", ".tofu.json", ".tfvars", ".tfvars.json")
+_LOCK_FILE = ".terraform.lock.hcl"
 
 MappingSource: TypeAlias = Literal["drift", "data_source", "natural_key"]
 RefusalOrigin: TypeAlias = Literal["refused", "vanished"]
@@ -239,7 +250,7 @@ class RekeyPreview:
 
 
 def collect_rekey_inputs(
-    *, controller: Controller, runner: TofuRunner, workdir: Path
+    *, controller: Controller, runner: TofuRunner, session: RuntimeSession
 ) -> RekeyInputs:
     """Read state, one refreshed plan, the schema and the controller, writing nothing.
 
@@ -250,22 +261,25 @@ def collect_rekey_inputs(
     plan_path = runner.plan_path
     if plan_path is None:
         raise ValueError("id migration plan path is not runtime-owned")
-    module = index_effective_module(workdir=workdir)
+    module = index_effective_module(workdir=session.workdir)
     # Raw state, because the provider that wrote it may be older than the
     # one installed, and rendering state through the new provider's schemas
     # fails until a plan or apply upgrades it. A refused object is never
     # upgraded, and its stored values are the ones its natural key needs.
-    state = parse_pulled_state(runner.pull_state())
+    pulled = runner.pull_state()
+    state = parse_pulled_state(pulled)
     exit_code, diagnostics = runner.plan_diagnostics(out=plan_path)
     refused: tuple[str, ...] = ()
     if exit_code == 1:
         refused = refused_addresses(diagnostics)
         if os.path.lexists(plan_path):
             plan_path.unlink()
-        exit_code, _ = runner.plan_diagnostics(out=plan_path, exclude=refused)
-        if exit_code == 1:
-            raise TofuExecutionError("plan", 1, "plan reported errors")
-    plan = parse_plan_document(runner.show_json(plan_path))
+        rendered = _plan_around(
+            runner, plan_path, session=session, pulled=pulled, refused=refused
+        )
+    else:
+        rendered = runner.show_json(plan_path)
+    plan = parse_plan_document(rendered)
     schema = parse_provider_schema(runner.providers_schema())
     enumeration = enumerate_controller(controller, capture_records=True)
     snapshot = build_controller_snapshot(
@@ -285,6 +299,95 @@ def collect_rekey_inputs(
         schema,
         snapshot.canonical_sha256,
     )
+
+
+def _plan_around(
+    runner: TofuRunner,
+    plan_path: Path,
+    *,
+    session: RuntimeSession,
+    pulled: object,
+    refused: tuple[str, ...],
+) -> dict[str, object]:
+    """Plan around the refused addresses in a private copy of the workspace.
+
+    An excluded object is never upgraded to the installed provider's schema,
+    and ``show -json`` refuses a plan whose prior state still holds one at an
+    older schema version. So the replan runs against state without the
+    refused instances: a copy of the module, a local backend holding that
+    state, and the providers the workdir already installed. The exclusions
+    stay, so whatever depends on a refused object is left out as before and
+    nothing plans a create in its place.
+    """
+    with scratch_workspace(session) as scratch:
+        module_dir = scratch / "module"
+        module_dir.mkdir(mode=0o700)
+        for path in sorted(session.workdir.iterdir()):
+            if path.is_file() and (
+                path.name == _LOCK_FILE or path.name.endswith(_MODULE_SUFFIXES)
+            ):
+                _write_private(module_dir / path.name, path.read_bytes())
+        _write_private(
+            module_dir / _SCRATCH_BACKEND,
+            b'terraform {\n  backend "local" {\n    path = "../terraform.tfstate"\n  }\n}\n',
+        )
+        if pulled is not None:
+            _write_private(scratch / "terraform.tfstate", _without(pulled, refused))
+        installed = Path(os.environ.get("TF_DATA_DIR") or ".terraform")
+        plugin_dir = session.workdir / installed / "providers"
+        if not plugin_dir.is_dir():
+            # Init still must not reach a registry when nothing is installed.
+            plugin_dir = scratch / "providers"
+            plugin_dir.mkdir(mode=0o700)
+        environ = {
+            name: value
+            for name, value in os.environ.items()
+            # The operator's workspace, init flags and provider cache belong
+            # to the operator's backend and installation, not this one.
+            if name not in {"TF_WORKSPACE", "TF_CLI_ARGS_init", "TF_PLUGIN_CACHE_DIR"}
+        }
+        environ["TF_DATA_DIR"] = str(scratch / "data")
+        replanner = runner.relocated(workdir=module_dir, env=environ)
+        try:
+            replanner.init(plugin_dir=plugin_dir)
+            exit_code, diagnostics = replanner.plan_diagnostics(out=plan_path, exclude=refused)
+            if exit_code != 1:
+                return replanner.show_json(plan_path)
+        except TofuExecutionError as error:
+            raise TofuExecutionError(
+                error.command, error.exit_code, "scratch replan failed", error.detail
+            ) from error
+        raise TofuExecutionError(
+            "plan",
+            1,
+            "scratch replan failed",
+            redact_diagnostics((item.summary for item in diagnostics), environ),
+        )
+
+
+def _without(pulled: object, refused: tuple[str, ...]) -> bytes:
+    """Raw state as pulled, less every instance of a refused address."""
+    # parse_pulled_state has already checked every shape read here.
+    document = dict(cast(Mapping[str, object], pulled))  # noqa: E501  # pragma: no mutate — equivalent: cast returns its value unchanged
+    listed = document.get("resources", [])
+    resources = []
+    for raw_resource in cast(list[Mapping[str, object]], listed):  # noqa: E501  # pragma: no mutate — equivalent: cast returns its value unchanged
+        stored = cast(list[Mapping[str, object]], raw_resource["instances"])  # noqa: E501  # pragma: no mutate — equivalent: cast returns its value unchanged
+        instances = [
+            instance
+            for instance in stored
+            if _pulled_address(raw_resource, instance).absolute not in refused
+        ]
+        if instances:
+            resources.append({**raw_resource, "instances": instances})
+    document["resources"] = resources
+    return json.dumps(document).encode()
+
+
+def _write_private(path: Path, content: bytes) -> None:
+    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(content)
 
 
 def refused_addresses(diagnostics: tuple[PlanDiagnostic, ...]) -> tuple[str, ...]:

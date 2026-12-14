@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 James Braid
+from __future__ import annotations
+
 import json
 import os
 import stat
 import subprocess
-from collections.abc import Callable
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -27,6 +29,13 @@ class TofuRunner:
     binary: str = "tofu"
     _runner: Callable[..., subprocess.CompletedProcess[str]] = field(default=subprocess.run)
     plan_path: Path | None = None
+    # None inherits ubitofu's own environment, as every command in the
+    # operator's workdir does.
+    env: Mapping[str, str] | None = None
+
+    def relocated(self, *, workdir: Path, env: Mapping[str, str]) -> TofuRunner:
+        """Run the same guarded commands in another directory and environment."""
+        return replace(self, workdir=workdir, env=env)
 
     def _guard(self, args: list[str]) -> None:
         if not args:
@@ -47,6 +56,7 @@ class TofuRunner:
             capture_output=True,
             text=True,
             umask=0o077,
+            env=None if self.env is None else dict(self.env),
         )
 
     @staticmethod
@@ -67,9 +77,20 @@ class TofuRunner:
                 args[0],
                 proc.returncode,
                 "execution failed",
-                tofu_diagnostics(proc.stderr or "", os.environ),
+                tofu_diagnostics(proc.stderr or "", self._environ()),
             )
         return proc
+
+    def _environ(self) -> Mapping[str, str]:
+        return os.environ if self.env is None else self.env
+
+    def init(self, *, plugin_dir: Path) -> None:
+        """Initialise from providers already on disk, never from a registry.
+
+        ``-plugin-dir`` replaces every other install source, so a provider
+        missing from *plugin_dir* fails init instead of being downloaded.
+        """
+        self._run(["init", "-input=false", f"-plugin-dir={plugin_dir}"])
 
     def plan(
         self,

@@ -8,6 +8,7 @@ import fcntl
 import hashlib
 import json
 import os
+import shutil
 import stat
 import uuid
 from collections.abc import Iterator, Mapping
@@ -22,6 +23,9 @@ _MANIFEST = ".ubitofu-manifest"
 _MANIFEST_NEXT = ".ubitofu-manifest.next"
 _PLAN = "tf.plan"
 _GENERATED = "generated_stub.tf"
+# A throwaway workspace one command plans in, never the operator's own. It
+# holds a copy of state, so it is as private as the plan file.
+_SCRATCH = "scratch"
 _PRIVATE_IMPORTS = "generation-imports.tf"
 GENERATION_SCAFFOLD_PATH = PurePosixPath("ubitofu-imports.tf")
 _SCAFFOLD = GENERATION_SCAFFOLD_PATH.as_posix()
@@ -47,6 +51,7 @@ class RuntimeSession:
     run_root: Path
     plan_path: Path
     generated_path: Path
+    scratch_path: Path
 
 
 @dataclass(frozen=True)
@@ -341,7 +346,7 @@ def _clean_child(child: Path, tmp_root: Path, workdir: Path, *, owner_uid: int) 
         workdir=workdir,
     )
     facts = _read_manifest(child / _MANIFEST, session_id=child.name)
-    allowed = {_MANIFEST, _PLAN, _GENERATED}
+    allowed = {_MANIFEST, _PLAN, _GENERATED, _SCRATCH}
     if facts is not None:
         allowed.add(_PRIVATE_IMPORTS)
     try:
@@ -371,9 +376,40 @@ def _clean_child(child: Path, tmp_root: Path, workdir: Path, *, owner_uid: int) 
         if os.path.lexists(path):
             _regular_private(path, owner_uid=owner_uid)
             path.unlink()
+    _remove_scratch(child / _SCRATCH, owner_uid=owner_uid)
     (child / _MANIFEST).unlink()
     child.rmdir()
     _fsync_directory(tmp_root)
+
+
+def _remove_scratch(path: Path, *, owner_uid: int) -> None:
+    if not os.path.lexists(path):
+        return
+    facts = path.lstat()
+    if (
+        stat.S_ISLNK(facts.st_mode)
+        or not stat.S_ISDIR(facts.st_mode)
+        or facts.st_uid != owner_uid
+        or stat.S_IMODE(facts.st_mode) != 0o700
+    ):
+        raise UbitofuError("unsafe runtime artifact")
+    # rmtree unlinks a symlink inside rather than following it, and OpenTofu
+    # links each installed provider back to where it found it.
+    shutil.rmtree(path)
+
+
+@contextmanager
+def scratch_workspace(session: RuntimeSession) -> Iterator[Path]:
+    """Own one private, empty directory for the length of the block, then remove it."""
+    path = session.scratch_path
+    path.mkdir(mode=0o700)
+    os.chmod(path, 0o700)
+    _fsync_directory(session.run_root)
+    try:
+        yield path
+    finally:
+        _remove_scratch(path, owner_uid=session.workdir.stat().st_uid)
+        _fsync_directory(session.run_root)
 
 
 def _recover_residue(tmp_root: Path, workdir: Path, *, owner_uid: int) -> None:
@@ -535,6 +571,7 @@ def runtime_session(
             run_root,
             run_root / _PLAN,
             run_root / _GENERATED,
+            run_root / _SCRATCH,
         )
         try:
             yield session

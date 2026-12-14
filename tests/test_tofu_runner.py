@@ -446,3 +446,47 @@ def test_a_failure_without_stderr_has_no_detail(tmp_path):
     with pytest.raises(TofuExecutionError) as caught:
         TofuRunner(workdir=tmp_path, _runner=run).pull_state()
     assert caught.value.detail == ()
+
+
+def test_a_relocated_runner_runs_in_its_own_directory_and_environment(tmp_path, monkeypatch):
+    """Catches a relocated command running in the workdir, or inheriting what it replaced."""
+    monkeypatch.setenv("UNIFI_API_KEY", "k3y-value-1")
+    calls = []
+
+    def run(args, **kwargs):
+        calls.append((args, kwargs["cwd"], kwargs["env"]))
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+
+    plan = tmp_path / "tf.plan"
+    runner = TofuRunner(workdir=tmp_path, _runner=run, plan_path=plan)
+    elsewhere = tmp_path / "scratch"
+    relocated = runner.relocated(workdir=elsewhere, env={"TF_DATA_DIR": "data"})
+
+    runner.init(plugin_dir=tmp_path / "providers")
+    relocated.init(plugin_dir=tmp_path / "providers")
+
+    init = ["tofu", "init", "-input=false", f"-plugin-dir={tmp_path / 'providers'}"]
+    assert calls == [
+        (init, str(tmp_path), None),
+        (init, str(elsewhere), {"TF_DATA_DIR": "data"}),
+    ]
+    assert relocated.plan_path == plan
+    assert runner.workdir == tmp_path and runner.env is None
+    with pytest.raises(TofuExecutionError, match="forbidden command"):
+        relocated._run(["state", "push", "terraform.tfstate"])
+
+
+def test_a_relocated_failure_redacts_its_own_environment(tmp_path, monkeypatch):
+    """Catches a secret passed only to a relocated command reaching its error."""
+    monkeypatch.delenv("TF_VAR_password", raising=False)
+
+    def run(args, **kwargs):
+        return subprocess.CompletedProcess(args, 1, stdout="", stderr="Error: bad hunter22\n")
+
+    runner = TofuRunner(workdir=tmp_path, _runner=run).relocated(
+        workdir=tmp_path, env={"TF_VAR_password": "hunter22"}
+    )
+
+    with pytest.raises(TofuExecutionError) as caught:
+        runner.init(plugin_dir=tmp_path)
+    assert caught.value.detail == ("bad [redacted]",)

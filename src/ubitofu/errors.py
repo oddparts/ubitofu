@@ -8,7 +8,7 @@ lines at most. Without them an operator sees only that tofu failed.
 """
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Literal
@@ -28,6 +28,7 @@ _SAFE_REASONS = frozenset(
         "plan reported errors",
         "rate limited",
         "run tofu init before retrying",
+        "scratch replan failed",
         "server error",
         "unsupported format version",
     }
@@ -189,8 +190,13 @@ def tofu_diagnostics(stderr: str, environ: Mapping[str, str]) -> tuple[str, ...]
     ]
     lines = [line for line in lines if line]
     summaries = [line.removeprefix("Error: ") for line in lines if line.startswith("Error: ")]
+    return redact_diagnostics(summaries or lines[-1:], environ)
+
+
+def redact_diagnostics(summaries: Iterable[str], environ: Mapping[str, str]) -> tuple[str, ...]:
+    """Drop repeated summaries and remove every secret they could quote."""
     kept: list[str] = []
-    for line in summaries or lines[-1:]:
+    for line in summaries:
         if line not in kept:
             kept.append(line)
     secrets = sorted(

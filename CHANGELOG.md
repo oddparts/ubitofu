@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `rekey` works when an older provider release wrote the state of an
+  object the new provider refuses, and the new release changed that type's
+  schema version. The plan around the refused objects never upgraded them,
+  so `tofu show` failed with "schema version 1 for unifi_firewall_policy...
+  does not match version 2 from the provider". That plan now runs in a
+  private copy of the module, against a local copy of state without the
+  refused objects, with the providers the workdir already installed. It
+  never downloads a provider or touches the real backend. If it fails, the
+  error says "scratch replan failed" and keeps what tofu said.
+
 ## [0.11.3] - 2026-12-13
 
 ### Changed

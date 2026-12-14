@@ -12,7 +12,7 @@ import pytest
 
 import ubitofu.runtime as runtime
 from ubitofu.errors import RuntimeControlPathError, TofuExecutionError, UbitofuError
-from ubitofu.runtime import generation_import_scaffold, runtime_session
+from ubitofu.runtime import generation_import_scaffold, runtime_session, scratch_workspace
 
 
 def _mode(path: Path) -> int:
@@ -704,3 +704,116 @@ def test_a_control_path_that_cannot_be_inspected_is_named(tmp_path):
     with pytest.raises(RuntimeControlPathError) as caught:
         runtime._validate_private(tmp_path / ".ubitofu", directory=True, owner_uid=7)
     assert _control_fields(caught.value) == (".ubitofu", True, 7, "unreadable", 0)
+
+
+def _scratch_with_a_link_out(scratch, outside):
+    (scratch / "data" / "providers").mkdir(parents=True, mode=0o700)
+    (scratch / "terraform.tfstate").write_bytes(b"state")
+    (scratch / "data" / "providers" / "linked").symlink_to(outside)
+
+
+def test_scratch_workspace_is_private_and_never_outlives_its_block(tmp_path):
+    """Catches a scratch copy of state left behind, or removal following a link out of it."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "provider").write_bytes(b"keep")
+
+    with runtime_session(tmp_path) as session:
+        assert not session.scratch_path.exists()
+        with scratch_workspace(session) as scratch:
+            assert scratch == session.run_root / "scratch"
+            assert _mode(scratch) == 0o700
+            _scratch_with_a_link_out(scratch, outside)
+        assert not scratch.exists()
+        with pytest.raises(RuntimeError, match="caller failure"):
+            with scratch_workspace(session) as scratch:
+                _scratch_with_a_link_out(scratch, outside)
+                raise RuntimeError("caller failure")
+        assert not scratch.exists()
+
+    assert (outside / "provider").read_bytes() == b"keep"
+
+
+def test_scratch_workspace_refuses_one_that_already_exists(tmp_path):
+    """Catches a scratch workspace being shared with whatever was there before."""
+    with runtime_session(tmp_path) as session:
+        session.scratch_path.mkdir(mode=0o700)
+        with pytest.raises(FileExistsError):
+            with scratch_workspace(session):
+                pass
+
+
+def _residue(tmp_path, *names):
+    run_root = tmp_path / ".ubitofu" / "tmp" / ("a" * 32)
+    run_root.mkdir(parents=True, mode=0o700)
+    (tmp_path / ".ubitofu").chmod(0o700)
+    (tmp_path / ".ubitofu" / "tmp").chmod(0o700)
+    runtime._write_new_manifest(
+        run_root / ".ubitofu-manifest", runtime._manifest_document(run_root.name, None)
+    )
+    for name in names:
+        (run_root / name).write_bytes(b"residue")
+        (run_root / name).chmod(0o600)
+    return run_root
+
+
+def test_runtime_recovers_a_scratch_workspace_a_crash_left_behind(tmp_path):
+    """Catches a killed rekey's copy of state blocking or outliving the next run."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "provider").write_bytes(b"keep")
+    run_root = _residue(tmp_path, "tf.plan")
+    scratch = run_root / "scratch"
+    scratch.mkdir(mode=0o700)
+    _scratch_with_a_link_out(scratch, outside)
+
+    with runtime_session(tmp_path) as session:
+        assert list(session.run_root.parent.iterdir()) == [session.run_root]
+
+    assert not run_root.exists()
+    assert (outside / "provider").read_bytes() == b"keep"
+
+
+@pytest.mark.parametrize("arrange", ["symlink", "file", "mode", "unknown"])
+def test_runtime_refuses_scratch_residue_it_did_not_make(tmp_path, arrange):
+    """Catches recovery deleting through a link, or anything it does not recognise."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "provider").write_bytes(b"keep")
+    run_root = _residue(tmp_path)
+    scratch = run_root / "scratch"
+    if arrange == "symlink":
+        scratch.symlink_to(outside)
+    elif arrange == "file":
+        # The mode a scratch directory has, so only its type gives it away.
+        scratch.write_bytes(b"not a directory")
+        scratch.chmod(0o700)
+    elif arrange == "mode":
+        scratch.mkdir(mode=0o755)
+        scratch.chmod(0o755)
+    else:
+        scratch.mkdir(mode=0o700)
+        (run_root / "scratch-2").mkdir(mode=0o700)
+    before = sorted(path.name for path in run_root.iterdir())
+
+    with pytest.raises(UbitofuError) as caught:
+        with runtime_session(tmp_path):
+            pass
+
+    reason = "malformed runtime residue" if arrange == "unknown" else "unsafe runtime artifact"
+    assert caught.value.args == (reason,)
+    assert sorted(path.name for path in run_root.iterdir()) == before
+    assert (outside / "provider").read_bytes() == b"keep"
+
+
+def test_scratch_removal_refuses_a_directory_someone_else_owns(tmp_path):
+    """Catches recovery deleting a directory another user put in its place."""
+    scratch = tmp_path / "scratch"
+    scratch.mkdir(mode=0o700)
+    (scratch / "state").write_bytes(b"keep")
+
+    with pytest.raises(UbitofuError) as caught:
+        runtime._remove_scratch(scratch, owner_uid=os.getuid() + 1)
+
+    assert caught.value.args == ("unsafe runtime artifact",)
+    assert (scratch / "state").read_bytes() == b"keep"

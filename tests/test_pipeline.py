@@ -553,8 +553,10 @@ def _rekey_inputs(monkeypatch, tmp_path: Path, *, refused=("unifi_firewall_polic
     controller = _Controller()
     collected = []
 
-    def collect(*, controller, runner, workdir):
+    def collect(*, controller, runner, session):
+        workdir = session.workdir
         assert runner.workdir == workdir
+        assert runner.plan_path == session.plan_path
         collected.append((controller, runner.plan_path, workdir))
         return RekeyInputs(
             index_effective_module(workdir=workdir),
