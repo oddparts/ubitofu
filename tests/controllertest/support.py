@@ -10,6 +10,7 @@ import ipaddress
 import json
 import os
 import sys
+import time
 import urllib.parse
 import warnings
 from collections.abc import Iterator
@@ -471,6 +472,56 @@ def health_window_s(healthcheck: dict | None) -> int:
     return -(-(start + retries * (interval + timeout)) // ns)
 
 
+def health_verdict(state: dict) -> bool:
+    """True once a container's healthcheck passed, False while it may still.
+
+    Raises ReadinessError when it never can: the healthcheck said unhealthy,
+    there is none, or the container stopped. Docker leaves Health.Status at
+    its last value when a container stops, so a console whose seed gave up
+    and stopped itself stays "starting", and a wait on health alone would sit
+    out the whole window, 30 minutes and more for a UniFi OS console, until
+    the job limit killed it.
+    """
+    status = state.get("Status")
+    if status in ("exited", "dead"):
+        raise ReadinessError(
+            f"container {status} with code {state.get('ExitCode')} before its healthcheck passed"
+        )
+    health = state.get("Health")
+    if not health:
+        raise ReadinessError("container has no healthcheck to wait on")
+    if health.get("Status") == "healthy":
+        return True
+    if health.get("Status") == "unhealthy":
+        log = health.get("Log") or [{}]
+        raise ReadinessError(
+            f"healthcheck reported unhealthy: exit {log[-1].get('ExitCode')}, "
+            f"{(log[-1].get('Output') or '').strip()}"
+        )
+    return False
+
+
+def exit_aware_health_wait(timeout_s: int):
+    """A testcontainers wait on the healthcheck that also fails when the container stops."""
+    from testcontainers.core.wait_strategies import WaitStrategy
+
+    class ExitAwareHealthcheckWait(WaitStrategy):
+        def wait_until_ready(self, container) -> None:
+            wrapped = container.get_wrapped_container()
+            deadline = time.monotonic() + self._startup_timeout
+            while True:
+                wrapped.reload()
+                if health_verdict(wrapped.attrs.get("State", {})):
+                    return
+                if time.monotonic() > deadline:
+                    raise ReadinessError(
+                        f"healthcheck did not pass within {self._startup_timeout}s"
+                    )
+                time.sleep(self._poll_interval)
+
+    return ExitAwareHealthcheckWait().with_startup_timeout(timeout_s)
+
+
 def image_health_window_s(image: str) -> int:
     """The health window *image* itself declares, pulling it if needed."""
     from docker.errors import ImageNotFound
@@ -514,7 +565,6 @@ def boot_flavor(flavor: Flavor, run_kwargs: dict | None = None) -> Iterator[Runn
 
     from testcontainers.core.container import DockerContainer
     from testcontainers.core.network import Network
-    from testcontainers.core.wait_strategies import HealthcheckWaitStrategy
 
     image = os.environ.get(flavor.image_env, flavor.image)
     if flavor.runtime_from_label:
@@ -547,9 +597,7 @@ def boot_flavor(flavor: Flavor, run_kwargs: dict | None = None) -> Iterator[Runn
     # container would otherwise leak one with nothing to catch it.
     try:
         container = container.with_network(network)
-        container = container.waiting_for(
-            HealthcheckWaitStrategy().with_startup_timeout(boot_timeout_s)
-        )
+        container = container.waiting_for(exit_aware_health_wait(boot_timeout_s))
         container.start()
     except Exception as exc:
         tail = ""

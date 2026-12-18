@@ -15,6 +15,7 @@ from .support import (
     _split_environment,
     _split_tmpfs,
     check_inform_url,
+    health_verdict,
     health_window_s,
     inform_url,
     runtime_kwargs_from_label,
@@ -330,3 +331,31 @@ def test_health_window_takes_dockers_defaults_for_unset_fields():
 def test_health_window_refuses_an_image_without_a_healthcheck(healthcheck):
     with pytest.raises(ReadinessError, match="no HEALTHCHECK"):
         health_window_s(healthcheck)
+
+
+def test_health_verdict_waits_while_starting_and_passes_when_healthy():
+    assert health_verdict({"Status": "running", "Health": {"Status": "starting"}}) is False
+    assert health_verdict({"Status": "running", "Health": {"Status": "healthy"}}) is True
+
+
+@pytest.mark.parametrize("status", ["exited", "dead"])
+def test_health_verdict_fails_a_stopped_container_whose_health_still_says_starting(status):
+    # Docker leaves the last health status on a stopped container: a seed
+    # that gave up and stopped its console reads "starting" forever.
+    state = {"Status": status, "ExitCode": 70, "Health": {"Status": "starting"}}
+    with pytest.raises(ReadinessError, match=f"container {status} with code 70"):
+        health_verdict(state)
+
+
+def test_health_verdict_reports_the_last_probe_when_unhealthy():
+    state = {"Status": "running", "Health": {"Status": "unhealthy", "Log": [
+        {"ExitCode": 1, "Output": "older"},
+        {"ExitCode": 1, "Output": "login stage failed\n"},
+    ]}}
+    with pytest.raises(ReadinessError, match="exit 1, login stage failed$"):
+        health_verdict(state)
+
+
+def test_health_verdict_refuses_a_container_without_a_healthcheck():
+    with pytest.raises(ReadinessError, match="no healthcheck"):
+        health_verdict({"Status": "running"})
