@@ -22,6 +22,10 @@ name: controller-tests
 
 on:
   workflow_dispatch:
+    inputs:
+      pytest_args:
+        description: Which scenarios to run, as pytest arguments
+        default: -m controller
 
 jobs:
   controller-scenarios:
@@ -57,7 +61,11 @@ jobs:
           UNIFI_TEST_EXPECT_VERSION: "10.6.109"
           # bundled network-app version reported on 7443 — NOT the UOS platform version (see tests/controllertest/test_scenarios_uos.py)
           UNIFI_TEST_UOS_EXPECT_VERSION: "10.6.109"
+          # Through the environment, not the script text, so the input is
+          # data to the shell. Left unquoted on purpose: it holds several
+          # arguments.
+          PYTEST_ARGS: ${{ inputs.pytest_args || '-m controller' }}
           UNIFI_TEST_HERDER_BIN: ${{ steps.herder.outputs.path }}
           # No synthetic image here on purpose: a release herder compiles in
           # the one built from its own tag, so the two can never disagree.
-        run: python -m pytest tests/controllertest -m controller -v
+        run: python -m pytest tests/controllertest $PYTEST_ARGS -v
