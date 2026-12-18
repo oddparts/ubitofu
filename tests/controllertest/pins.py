@@ -110,9 +110,12 @@ PROVIDER_SOURCE = "registry.terraform.io/jamesbraid/unifi"
 # handle, re-homes a re-keyed object, and refuses a stale id with an error.
 # 0.116.1 also accepts a value the controller fills on update. 0.117.0 adds
 # the WireGuard peer's preshared_key and the VPN client fields, so generate
-# and reconcile now see those attributes. A tag is not enough to move this
-# pin; `tofu init` installs only what the registry lists.
-PROVIDER_VERSION = "0.117.0"
+# and reconcile now see those attributes. 0.118.0 builds on the SDK for
+# Network 10.6.109 and 11.1.61, the releases the console images run, and
+# makes unifi_setting's global_network.default_security_posture read-only.
+# A tag is not enough to move this pin; `tofu init` installs only what the
+# registry lists.
+PROVIDER_VERSION = "0.118.0"
 # The release sites ran before Network 11. The scenario that rekeys state an
 # older release wrote adopts with this one, then moves to PROVIDER_VERSION.
 PROVIDER_UPGRADE_FROM_VERSION = "0.114.0"
