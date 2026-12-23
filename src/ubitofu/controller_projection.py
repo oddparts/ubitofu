@@ -69,6 +69,7 @@ def project_controller_snapshot(
     schema_by_type = dict(schema.resources)
     candidates = _candidate_values(plan)
     plan_time_live = dict(plan.plan_time_live)
+    held = dict(plan.previous_run_state.resources)
     identity_values = _identity_values(plan)
     new_creates = _new_creates(plan)
     matches: dict[tuple[str, str], list[tuple[OpenTofuAddress, FrozenObject]]] = {}
@@ -167,7 +168,7 @@ def project_controller_snapshot(
         if not choices:
             unmatched_records.append((record, spec, resource_schema))
             continue
-        address, managed = choices[0]
+        address = choices[0][0]
         matched_keys.add(key)
         # A managed resource is compared through the provider's own read of
         # it at plan time. The raw controller record proves only that the
@@ -187,7 +188,10 @@ def project_controller_snapshot(
             continue
         try:
             values, paths = _project_provider_value(spec, planned, resource_schema)
-            comparable = _managed_paths_covered(spec, managed, resource_schema, paths)
+            # Only what state already holds must be read back; the rest is pending.
+            comparable = address not in held or _managed_paths_covered(
+                spec, held[address], resource_schema, paths
+            )
         except (KeyError, TypeError, ValueError):
             _block_choices(projected_by_address, choices, record.import_id)
             continue
@@ -440,6 +444,12 @@ def _project_provider_mapping(
         raise ValueError("provider schema block is missing")
     cleaned = _project_block(value, block)
     apply_generation_normalization(spec.generation_normalization, cleaned)
+    # A set block's order changes with its values, so order it by identity.
+    for policy in spec.collection_identities:
+        name, key = str(policy.attribute_path[0]), policy.identity_attribute
+        rows = cleaned.get(name)
+        if isinstance(rows, list):
+            cleaned[name] = sorted(rows, key=lambda entry: entry[key])
     frozen = freeze_value(cleaned)
     if not isinstance(frozen, FrozenObject):
         raise ValueError("projected controller record must be an object")

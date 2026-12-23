@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `reconcile` no longer blocks after editing a `unifi_device`'s
+  `port_override` blocks. Editing or removing one reported
+  `unstable_collection_identity`, and adding one reported
+  `incomparable_controller_observation`.
+- A list entry added in configuration to any resource is a pending change
+  rather than `incomparable_controller_observation`.
+
 ## [0.11.4] - 2026-12-18
 
 ### Fixed

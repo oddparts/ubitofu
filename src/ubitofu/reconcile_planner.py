@@ -9,6 +9,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
+from typing import Any
 
 from .enumerator import derive_identity
 from .manifest import spec_for_type
@@ -403,15 +404,20 @@ def _value_decision(observation: ResourceObservation) -> ResourceDecision:
         observation.change.after_unknown if observation.change is not None else FrozenObject(())
     )
     secret_paths = _secret_paths(base) | _secret_paths(desired) | _secret_paths(live)
-    for path in unknown_paths | secret_paths:
-        _remove_path(base, path)
-        _remove_path(desired, path)
-        _remove_path(live, path)
-    result = _MergeResult()
     identities = {
         policy.attribute_path: policy.identity_attribute
         for policy in observation.collection_identities
     }
+    # Unknown paths are positions in desired; find the same member on each side.
+    for path in unknown_paths:
+        for side in (base, live):
+            _remove_path(side, _same_member_path(path, desired, side, identities))
+        _remove_path(desired, path)
+    for path in secret_paths:
+        _remove_path(base, path)
+        _remove_path(desired, path)
+        _remove_path(live, path)
+    result = _MergeResult()
     _merge(base, desired, live, (), identities, result, allow_object=True)
     if result.unstable:
         return _decision(
@@ -755,6 +761,33 @@ def _remove_path(value: object, path: tuple[str | int, ...]) -> None:
         current.pop(last, None)
     elif isinstance(last, int) and isinstance(current, list) and last < len(current):
         current[last] = None
+
+
+def _same_member_path(
+    path: tuple[str | int, ...],
+    source: object,
+    target: object,
+    identities: dict[tuple[str | int, ...], str],
+) -> tuple[str | int, ...]:
+    """Re-point a keyed-collection path from source at the same member of target."""
+    for collection, identity in identities.items():
+        depth = len(collection)
+        if path[:depth] != collection or len(path) <= depth + 1:
+            continue
+        source_rows: Any = source
+        target_rows: Any = target
+        for part in collection:
+            source_rows = source_rows.get(part) if isinstance(source_rows, dict) else None
+            target_rows = target_rows.get(part) if isinstance(target_rows, dict) else None
+        index = path[depth]
+        if not isinstance(source_rows, list) or not isinstance(index, int):
+            break
+        key = source_rows[index].get(identity)
+        for position, row in enumerate(target_rows or ()):
+            if row.get(identity) == key:
+                return (*collection, position, *path[depth + 1 :])
+        return ()
+    return path
 
 
 def _literal(value: object) -> bytes:

@@ -139,7 +139,7 @@ MANIFEST: tuple[ResourceSpec, ...] = (
         "stat/device",
         "mac_or_id",
         lifecycle=LifecyclePolicy(True, "capture"),
-        collection_identities=(CollectionIdentityPolicy(("port_override",), "port_idx"),),
+        collection_identities=(CollectionIdentityPolicy(("port_override",), "index"),),
         natural_key=None,
     ),
     # Keyed by `id`, NOT `mac`: the v2 record carries the supervised device's MAC

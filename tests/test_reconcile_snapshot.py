@@ -6,6 +6,7 @@ from pathlib import PurePosixPath
 
 import pytest
 
+from ubitofu.controller_projection import build_controller_snapshot, project_controller_snapshot
 from ubitofu.enumerator import EnumerationResult, ImportTarget
 from ubitofu.errors import ExternalDocumentError, TofuExecutionError
 from ubitofu.module_index import IndexedResource, IndexedSource, ModuleIndex, index_effective_module
@@ -1100,7 +1101,7 @@ def test_normalization_retains_manifest_lifecycle_and_collection_identity():
     observation = snapshot.resources[0]
     assert observation.lifecycle.create_in_ui_only is True
     assert observation.lifecycle.deletion_policy == "capture"
-    assert observation.collection_identities[0].identity_attribute == "port_idx"
+    assert observation.collection_identities[0].identity_attribute == "index"
 
 
 def test_normalization_retains_projection_blockers_for_planner():
@@ -1811,3 +1812,112 @@ def test_one_sided_identity_falls_back_to_the_id_attribute_on_both_sides():
     ))
 
     assert (observation.base_id, observation.live_id) == ("same", "same")
+
+
+def _port(index, **values):
+    """A port_override element as the provider writes it: every attribute, null when unset."""
+    return {
+        "index": index, "name": None, "autoneg": False, "excluded_networkconf_ids": None,
+        **values,
+    }
+
+
+def _port_decision(state, after, live, after_unknown):
+    """Run a switch through parsing, projection and planning as a reconcile does."""
+    address = "unifi_device.switch"
+    device = {"id": "d1", "mac": "02:00:00:00:00:01", "site": "default"}
+
+    def value(ports):
+        return {**device, "port_override": ports}
+
+    def document(ports):
+        return {"values": {"root_module": {"resources": [{
+            "address": address, "mode": "managed", "type": "unifi_device",
+            "name": "switch", "values": value(ports),
+        }]}}}
+
+    drift = [] if state == live else [{
+        "address": address, "mode": "managed", "type": "unifi_device", "name": "switch",
+        "change": {"actions": ["update"], "before": value(state), "after": value(live),
+                   "after_unknown": {}},
+    }]
+    plan = parse_plan_document({
+        "format_version": "1.2", "errored": False,
+        "prior_state": {"format_version": "1.0", **document(live)},
+        "resource_drift": drift,
+        "resource_changes": [{
+            "address": address, "mode": "managed", "type": "unifi_device", "name": "switch",
+            "change": {
+                "actions": ["update"], "before": value(live), "after": value(after),
+                "after_unknown": {"port_override": after_unknown},
+            },
+        }],
+    })
+    optional = {"optional": True, "computed": False}
+    schema = parse_provider_schema({"format_version": "1.0", "provider_schemas": {
+        "registry.terraform.io/oddparts/unifi": {"resource_schemas": {"unifi_device": {
+            "version": 0,
+            "block": {
+                "attributes": {
+                    "id": {"type": "string", "computed": True},
+                    "mac": {"type": "string", **optional},
+                    "site": {"type": "string", **optional},
+                },
+                "block_types": {"port_override": {"nesting_mode": "set", "block": {"attributes": {
+                    "index": {"type": "number", "required": True},
+                    "name": {"type": "string", **optional},
+                    "autoneg": {"type": "bool", "optional": True, "computed": True},
+                    "excluded_networkconf_ids": {"type": ["set", "string"], **optional},
+                }}}},
+            },
+        }}},
+    }})
+    controller = build_controller_snapshot(
+        records=(("unifi_device", device["mac"], {"mac": device["mac"]}),),
+        covered_resource_types=("unifi_device",),
+    )
+    projection = project_controller_snapshot(plan=plan, controller=controller, schema=schema)
+    snapshot = normalize_reconcile_snapshot(
+        plan=plan, schema=schema, live=projection, module=ModuleIndex((), (), (), (), ())
+    )
+    decision = build_reconcile_plan(snapshot).decisions[0]
+    return decision.reason
+
+
+_HELD = [_port(1, name="one"), _port(5, name="five", excluded_networkconf_ids=["n1"])]
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        [_port(1, name="one"), _port(5, name="cinq", excluded_networkconf_ids=["n1"])],
+        [_port(1, name="one", excluded_networkconf_ids=["n2"]), _HELD[1]],
+    ],
+    ids=["rename", "set-list-attribute"],
+)
+def test_editing_a_port_override_is_a_pending_change(after):
+    assert _port_decision(_HELD, after, _HELD, [{}, {}]) is ReasonCode.CODE_ONLY_CHANGE
+
+
+def test_added_port_override_is_pending_and_keeps_other_ports_comparable():
+    # The provider reads back only held ports, and set order puts the new one first.
+    new = {"index": 3, "name": "three", "excluded_networkconf_ids": None}
+    unknown = [{"autoneg": True}, {}, {}]
+    after = [new, *_HELD]
+    drifted = [_port(1, name="one", autoneg=True), _HELD[1]]
+
+    assert _port_decision(_HELD, after, _HELD, unknown) is ReasonCode.CODE_ONLY_CHANGE
+    # A UI edit on the port that shares the new port's position must still show.
+    assert _port_decision(_HELD, after, drifted, unknown) not in {
+        ReasonCode.CODE_ONLY_CHANGE, ReasonCode.NO_CHANGE,
+    }
+
+
+def test_held_port_override_missing_from_the_provider_read_is_incomparable():
+    reason = _port_decision(_HELD, _HELD, _HELD[:1], [{}, {}])
+
+    assert reason is ReasonCode.INCOMPARABLE_CONTROLLER_OBSERVATION
+
+
+def test_reordered_port_overrides_are_comparable():
+    assert _port_decision(_HELD, _HELD, _HELD[::-1], [{}, {}]) is ReasonCode.NO_CHANGE

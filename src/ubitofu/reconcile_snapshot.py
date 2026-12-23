@@ -929,12 +929,23 @@ def _prune_value(value: FrozenValue, tree: dict[str | int, object]) -> FrozenVal
                 selected.append((part, _prune_value(fields[part], child)))
         return FrozenObject(tuple(sorted(selected)))
     if isinstance(value, tuple):
-        selected_items: list[FrozenValue] = []
-        for part, child in sorted(tree.items(), key=lambda item: repr(item[0])):
-            if isinstance(part, int) and 0 <= part < len(value) and isinstance(child, dict):
-                selected_items.append(_prune_value(value[part], child))
-        return tuple(selected_items)
+        # Positions do not line up across plan sides, so select by field, not index.
+        members: dict[str | int, object] = {}
+        for part, child in tree.items():
+            if isinstance(part, int) and isinstance(child, dict):
+                _merge_trees(members, child)
+        return tuple(_prune_value(item, members) for item in value)
     return value
+
+
+def _merge_trees(into: dict[str | int, object], tree: dict[str | int, object]) -> None:
+    for part, child in tree.items():
+        if isinstance(child, dict):
+            existing = into.setdefault(part, {})
+            assert isinstance(existing, dict)
+            _merge_trees(existing, child)
+        else:
+            into[part] = child
 
 
 def _capture_source_files(snapshot: ReconcileSnapshot, workdir: Path) -> ReconcileSnapshot:

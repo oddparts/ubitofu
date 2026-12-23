@@ -157,7 +157,7 @@ def test_manifest_owns_stable_collection_identity_policy():
     device = spec_for_type("unifi_device")
 
     assert device.collection_identities == (
-        CollectionIdentityPolicy(("port_override",), "port_idx"),
+        CollectionIdentityPolicy(("port_override",), "index"),
     )
 
 
