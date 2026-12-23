@@ -165,6 +165,18 @@ def test_unknown_path_is_suppressed_before_normal_comparison():
     assert decision.reason is ReasonCode.COMPUTED_OR_UNKNOWN
 
 
+def test_unknown_path_nested_outside_a_keyed_collection_is_suppressed():
+    observation = _observation(
+        base={"a": {"b": {"c": 1}}}, desired={"a": {"b": {"c": 2}}}, live={"a": {"b": {"c": 1}}}
+    )
+    assert observation.change is not None
+    change = replace(observation.change, after_unknown=_object({"a": {"b": {"c": True}}}))
+
+    decision = _plan(replace(observation, change=change)).decisions[0]
+
+    assert decision.reason is ReasonCode.COMPUTED_OR_UNKNOWN
+
+
 def test_secret_shaped_path_is_suppressed_without_value_in_edits_or_messages():
     decision = _plan(
         _observation(

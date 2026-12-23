@@ -931,9 +931,9 @@ def _prune_value(value: FrozenValue, tree: dict[str | int, object]) -> FrozenVal
     if isinstance(value, tuple):
         # Positions do not line up across plan sides, so select by field, not index.
         members: dict[str | int, object] = {}
-        for part, child in tree.items():
-            if isinstance(part, int) and isinstance(child, dict):
-                _merge_trees(members, child)
+        for child in tree.values():
+            assert isinstance(child, dict)
+            _merge_trees(members, child)
         return tuple(_prune_value(item, members) for item in value)
     return value
 
@@ -945,7 +945,7 @@ def _merge_trees(into: dict[str | int, object], tree: dict[str | int, object]) -
             assert isinstance(existing, dict)
             _merge_trees(existing, child)
         else:
-            into[part] = child
+            into[part] = child  # pragma: no mutate — equivalent: only the key is read
 
 
 def _capture_source_files(snapshot: ReconcileSnapshot, workdir: Path) -> ReconcileSnapshot:

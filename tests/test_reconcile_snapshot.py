@@ -1913,6 +1913,15 @@ def test_added_port_override_is_pending_and_keeps_other_ports_comparable():
     }
 
 
+def test_unknown_port_values_are_ignored_on_the_same_port_in_any_order():
+    unresolved = {"index": 5, "name": "five", "excluded_networkconf_ids": ["n1"]}
+    after = [unresolved, _HELD[0]]
+
+    reason = _port_decision(_HELD, after, _HELD, [{"autoneg": True}, {}])
+
+    assert reason is ReasonCode.COMPUTED_OR_UNKNOWN
+
+
 def test_held_port_override_missing_from_the_provider_read_is_incomparable():
     reason = _port_decision(_HELD, _HELD, _HELD[:1], [{}, {}])
 

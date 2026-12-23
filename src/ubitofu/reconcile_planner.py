@@ -765,29 +765,20 @@ def _remove_path(value: object, path: tuple[str | int, ...]) -> None:
 
 def _same_member_path(
     path: tuple[str | int, ...],
-    source: object,
-    target: object,
+    desired: Any,
+    side: Any,
     identities: dict[tuple[str | int, ...], str],
 ) -> tuple[str | int, ...]:
-    """Re-point a keyed-collection path from source at the same member of target."""
-    for collection, identity in identities.items():
-        depth = len(collection)
-        if path[:depth] != collection or len(path) <= depth + 1:
-            continue
-        source_rows: Any = source
-        target_rows: Any = target
-        for part in collection:
-            source_rows = source_rows.get(part) if isinstance(source_rows, dict) else None
-            target_rows = target_rows.get(part) if isinstance(target_rows, dict) else None
-        index = path[depth]
-        if not isinstance(source_rows, list) or not isinstance(index, int):
-            break
-        key = source_rows[index].get(identity)
-        for position, row in enumerate(target_rows or ()):
-            if row.get(identity) == key:
-                return (*collection, position, *path[depth + 1 :])
-        return ()
-    return path
+    """Re-point a keyed-member path from desired at the same member of side."""
+    identity = identities.get(path[:1])
+    if identity is None or len(path) < 3:
+        return path
+    name, index = path[0], path[1]
+    key = desired[name][index].get(identity)
+    for position, row in enumerate(side[name]):
+        if row[identity] == key:
+            return (name, position, *path[2:])
+    return ()
 
 
 def _literal(value: object) -> bytes:
