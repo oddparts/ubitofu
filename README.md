@@ -7,7 +7,7 @@
 # ubitofu — generate and reconcile UniFi OpenTofu HCL
 
 ubitofu turns a live UniFi Network controller into reviewable HCL for the
-`ubiquiti-community/unifi` provider. An administrator can make changes in the
+`oddparts/unifi` provider, a fork of `ubiquiti-community/unifi`. An administrator can make changes in the
 UniFi web UI or mobile app, while an infrastructure repository can make other
 changes in HCL. ubitofu captures independent controller changes and blocks when
 the controller and HCL changed the same comparable value differently.
