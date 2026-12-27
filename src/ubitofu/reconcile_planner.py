@@ -12,6 +12,7 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from .enumerator import derive_identity
+from .hcl_writer import _q
 from .manifest import spec_for_type
 from .module_index import ModuleIndex
 from .reconcile_model import (
@@ -784,4 +785,15 @@ def _same_member_path(
 def _literal(value: object) -> bytes:
     if value is _ABSENT:
         raise ValueError("absence has no HCL literal")
-    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+    return _hcl_literal(value).encode()
+
+
+def _hcl_literal(value: object) -> str:
+    if isinstance(value, str):
+        return _q(value)
+    if isinstance(value, list):
+        return "[" + ",".join(_hcl_literal(item) for item in value) + "]"
+    if isinstance(value, dict):
+        entries = (f"{_q(key)}={_hcl_literal(item)}" for key, item in sorted(value.items()))
+        return "{" + ",".join(entries) + "}"
+    return json.dumps(value)

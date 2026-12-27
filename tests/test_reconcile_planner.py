@@ -1493,3 +1493,45 @@ def test_stable_or_unobserved_id_leaves_value_capture_alone(base_id, live_id):
 
     assert decision.disposition is Disposition.CAPTURE_LIVE
     assert decision.reason is ReasonCode.LIVE_ONLY_CHANGE
+
+
+@pytest.mark.parametrize(
+    ("live_value", "expected_hcl"),
+    [
+        ("Cafe 😀", '"Cafe 😀"'.encode()),
+        ("a ${b}", b'"a $${b}"'),
+        ("a %{b}", b'"a %%{b}"'),
+        (["Cafe 😀", "a ${b}"], '["Cafe 😀","a $${b}"]'.encode()),
+        ({"a": "Cafe 😀", "b": "a ${b}"}, '{"a"="Cafe 😀","b"="a $${b}"}'.encode()),
+    ],
+)
+def test_captured_string_literals_use_safe_hcl_quoting(live_value, expected_hcl):
+    updated = _plan(
+        _owned_observation(
+            base={"name": "lan"},
+            desired={"name": "lan"},
+            live={"name": live_value},
+            source_attributes=(
+                SourceAttribute(("name",), b'name = "lan"', b'"lan"', True),
+            ),
+        )
+    ).decisions[0]
+    added = _plan(
+        _owned_observation(
+            base={},
+            desired={},
+            live={"name": live_value},
+            source_attributes=(),
+        )
+    ).decisions[0]
+
+    assert isinstance(updated.edits[0], UpdateScalar)
+    assert updated.edits[0].replacement == expected_hcl
+    assert isinstance(added.edits[0], AddAttribute)
+    assert added.edits[0].value == expected_hcl
+
+
+def test_literal_sorts_dict_keys_deterministically():
+    from ubitofu.reconcile_planner import _literal
+
+    assert _literal({"b": "a ${b}", "a": "Cafe 😀"}) == '{"a"="Cafe 😀","b"="a $${b}"}'.encode()

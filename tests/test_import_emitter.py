@@ -115,3 +115,17 @@ def test_assign_slugs_reserved_and_intra_batch_collision_both_avoided():
     slugs = [s for _, s in assign_slugs(targets, reserved=reserved)]
     assert slugs == ["u7_pro_wall_2", "u7_pro_wall_3"]
     assert len(set(slugs)) == 2
+
+
+def test_import_emitters_quote_special_ids_for_hcl() -> None:
+    from ubitofu.import_emitter import render_import
+
+    assert render_import("unifi_network.n1", "Cafe 😀") == (
+        'import {\n  to = unifi_network.n1\n  id = "Cafe 😀"\n}\n'
+    )
+    assert render_import("unifi_network.n1", "a ${b}") == (
+        'import {\n  to = unifi_network.n1\n  id = "a $${b}"\n}\n'
+    )
+    assert emit_import_blocks([ImportTarget("unifi_network", "n1", "a ${b}")]) == (
+        'import {\n  to = unifi_network.n1\n  id = "a $${b}"\n}\n'
+    )
