@@ -4,6 +4,7 @@
 package tofu
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,12 +20,16 @@ import (
 // Plan is what one refreshed plan says about every managed object.
 type Plan struct {
 	Changes []Change // sorted by address
+	// What code may read besides resources: root data sources by address and
+	// root variables by name. Sensitive ones are secret.
+	Data, Variables map[string]value.Value
 }
 
 // Change is one object as last applied, as the code wants it and as it is now.
 // A side on which the object does not exist is Null.
 type Change struct {
 	Address string
+	Type    string
 	Base    value.Value // state before the refresh
 	Desired value.Value // the plan's result
 	Live    value.Value // state after the refresh
@@ -66,7 +71,7 @@ func decodePlan(data []byte, schema Schema) (Plan, []string, error) {
 		// One mask for every side: what any of them marks is hidden on all.
 		secret := schemaMask(block)
 		var base, desired, live, unknown any
-		c := Change{Address: address}
+		c := Change{Address: address, Type: all[address].Type}
 		was, drifted := drift[address]
 		if drifted {
 			secret.add(was.Change.BeforeSensitive)
@@ -87,18 +92,57 @@ func decodePlan(data []byte, schema Schema) (Plan, []string, error) {
 		c.Base, c.Desired, c.Live = d.side(base, m, nil), d.side(desired, m, unknown), d.side(live, m, nil)
 		plan.Changes = append(plan.Changes, c)
 	}
-	if d.invalid {
-		return Plan{}, nil, errPlanJSON
-	}
 	// A sensitive input can reach tofu from a .tfvars file, not the environment.
+	plan.Variables = map[string]value.Value{}
 	if doc.Config != nil && doc.Config.RootModule != nil {
 		for name, variable := range doc.Config.RootModule.Variables {
-			if given, ok := doc.Variables[name]; ok && variable.Sensitive {
-				d.side(given.Value, masks{everything}, nil)
+			if given, ok := doc.Variables[name]; ok {
+				var m masks
+				if variable.Sensitive {
+					m = masks{everything}
+				}
+				plan.Variables[name] = d.side(given.Value, m, nil)
 			}
 		}
 	}
+	if plan.Data, err = d.data(data); err != nil || d.invalid {
+		return Plan{}, nil, errPlanJSON
+	}
 	return plan, d.secrets, nil
+}
+
+// data decodes the data sources in prior_state, which terraform-json would
+// decode with float64 numbers.
+func (d *decoder) data(plan []byte) (map[string]value.Value, error) {
+	var doc struct {
+		PriorState struct {
+			Values struct {
+				RootModule struct {
+					Resources []struct {
+						Address   string `json:"address"`
+						Mode      string `json:"mode"`
+						Values    any    `json:"values"`
+						Sensitive any    `json:"sensitive_values"`
+					} `json:"resources"`
+				} `json:"root_module"`
+			} `json:"values"`
+		} `json:"prior_state"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(plan))
+	decoder.UseNumber()
+	if decoder.Decode(&doc) != nil {
+		return nil, errPlanJSON
+	}
+	out := map[string]value.Value{}
+	for _, r := range doc.PriorState.Values.RootModule.Resources {
+		if r.Mode != string(tfjson.DataResourceMode) {
+			continue
+		}
+		secret := &mask{}
+		secret.add(r.Sensitive)
+		out[r.Address] = d.side(r.Values, masks{secret}, nil)
+	}
+	return out, nil
 }
 
 // managed indexes the current objects of managed resources by address.

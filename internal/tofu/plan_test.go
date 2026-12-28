@@ -251,3 +251,28 @@ func TestDecodeRefusals(t *testing.T) {
 		t.Error("a schema with no format version was accepted")
 	}
 }
+
+func TestWhatCodeCanRead(t *testing.T) {
+	plan, secrets, err := decodePlan([]byte(`{"format_version":"1.2",
+"prior_state":{"format_version":"1.0","values":{"root_module":{"resources":[
+ {"address":"data.ex_thing.d","mode":"data","type":"ex_thing","values":{"id":"d1","big":12345678901234567890,"password":"data-secret"},
+  "sensitive_values":{"password":true}},
+ {"address":"ex_thing.a","mode":"managed","type":"ex_thing","values":{"name":"n"}}]}}},
+"resource_changes":[{"address":"ex_thing.a","mode":"managed","type":"ex_thing","change":{"actions":["no-op"],"before":{"name":"n"},"after":{"name":"n"}}}],
+"variables":{"site":{"value":"lab"},"token":{"value":"var-secret"}},
+"configuration":{"root_module":{"variables":{"site":{},"token":{"sensitive":true}}}}}`), secretSchemaDecoded(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Changes[0].Type != "ex_thing" {
+		t.Errorf("type = %q", plan.Changes[0].Type)
+	}
+	got := fmt.Sprintf("%v %v", plan.Data, plan.Variables)
+	want := `map[data.ex_thing.d:{"big":12345678901234567890,"id":"d1","password":"(sensitive)"}] map[site:"lab" token:(sensitive)]`
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	if len(secrets) != 2 {
+		t.Errorf("secrets to cut from errors: %d", len(secrets))
+	}
+}
