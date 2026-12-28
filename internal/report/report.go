@@ -18,6 +18,7 @@ import (
 	"oddparts.dev/ubitofu/internal/coverage"
 	"oddparts.dev/ubitofu/internal/edit"
 	"oddparts.dev/ubitofu/internal/merge"
+	"oddparts.dev/ubitofu/internal/policy"
 	"oddparts.dev/ubitofu/internal/value"
 )
 
@@ -46,8 +47,12 @@ type Refused struct {
 // Variable is a secret a person has to supply for a new object.
 type Variable struct{ Address, Path, Name string }
 
+// Generate is the Command of a generate run.
+const Generate = "generate"
+
 // Report is the outcome of one run.
 type Report struct {
+	Command         string // "reconcile" if empty
 	DryRun          bool
 	Changed         bool // a .tf file or the base file changed, or would
 	CoverageChanged bool
@@ -142,7 +147,7 @@ func (r Report) items() []item {
 		i.Severity, i.Message = blocking, f.Why
 		switch {
 		case i.Reason == ImportRefused:
-			i.Next = "It was not added. Fix what the message says, or write its resource block by hand, then run again."
+			i.Next = r.afterRefusal(i.Type)
 		case d.Kind == merge.Delete:
 			i.Next = "Fix what the message says, then run again. If it should not be deleted, recreate it in UniFi."
 		default:
@@ -167,6 +172,19 @@ func (r Report) items() []item {
 		return bytes.Compare(x, y)
 	})
 	return out
+}
+
+// afterRefusal says how to get a refused object into the code. Generate does
+// not run twice, and reconcile never adds the types only generate writes.
+func (r Report) afterRefusal(typ string) string {
+	const start = "It was not added. Fix what the message says, "
+	if r.Command != Generate {
+		return start + "or write its resource block by hand, then run again."
+	}
+	if p, _ := policy.For(typ); p.Adoption == policy.ByGenerate {
+		return start + "then undo this run's changes and generate again, or write its resource and import blocks by hand."
+	}
+	return start + "then run ubitofu reconcile, or write its resource block by hand."
 }
 
 func (r Report) item(address, typ, importID, path, reason string) item {
@@ -280,7 +298,7 @@ func (r Report) findings() []finding {
 func (r Report) JSON() ([]byte, error) {
 	d := document{Schema: "dev.ubitofu.receipt", Version: 2}
 	items := r.items()
-	d.Outcome.Command = "reconcile"
+	d.Outcome.Command = cmp.Or(r.Command, "reconcile")
 	d.Outcome.Changed = r.Changed
 	d.Outcome.Blocked = slices.ContainsFunc(items, func(i item) bool { return i.Severity == blocking })
 	d.Outcome.Summary = r.summary(items)
