@@ -54,7 +54,7 @@ const Generate = "generate"
 type Report struct {
 	Command         string // "reconcile" if empty
 	DryRun          bool
-	Changed         bool // a .tf file or the base file changed, or would
+	Changed         bool // a .tf file changed, or would
 	CoverageChanged bool
 	ChangedPaths    []string
 	Decisions       []merge.Decision // an Adopt carries the address it was given

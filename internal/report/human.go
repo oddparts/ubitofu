@@ -52,8 +52,8 @@ func (r Report) summary(items []item) string {
 	if changes > 0 {
 		verb := map[bool]string{false: "written to the code", true: "to write to the code"}[r.DryRun || r.Err != nil]
 		parts = append(parts, count(changes, "change", "changes")+" "+verb)
-	} else if r.Changed {
-		// Only the base file differs, which still has to be committed.
+	} else if slices.Contains(r.ChangedPaths, "ubitofu.base.json") {
+		// It still has to be committed.
 		verb := map[bool]string{false: "was updated", true: "needs updating"}[r.DryRun || r.Err != nil]
 		parts = append(parts, "ubitofu.base.json "+verb)
 	}

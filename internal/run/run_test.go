@@ -238,7 +238,10 @@ func TestCaptureIsRememberedUntilApplied(t *testing.T) {
 	s.ui("unifi_firewall_group.lab", "name", "fourth")
 	run(t, s.options())
 	s.world.State["unifi_firewall_group.lab"] = s.world.Live["unifi_firewall_group.lab"]
-	run(t, s.options())
+	rep := run(t, s.options())
+	if rep.Changed || rep.Exit(true) != 0 || !strings.HasPrefix(human(rep), "ubitofu.base.json was updated.") {
+		t.Errorf("dropping an applied entry reads as drift:\n%s", human(rep))
+	}
 	if got := s.read("ubitofu.base.json"); strings.Contains(got, "fourth") {
 		t.Errorf("base kept an applied entry:\n%s", got)
 	}
@@ -974,7 +977,7 @@ func TestStaleBaseEntriesGo(t *testing.T) {
 	s.has("unifi_firewall_group.lab", object{"id": "g1", "name": "lab", "members": []any{"10.0.0.1"}})
 	s.has("unifi_firewall_group.dmz", object{"id": "g2", "name": "dmz"})
 	rep := run(t, s.options())
-	if rep.Err != nil || !rep.Changed || strings.Contains(s.read("ubitofu.base.json"), "removed") {
+	if rep.Err != nil || rep.Changed || strings.Contains(s.read("ubitofu.base.json"), "removed") {
 		t.Errorf("%v\n%s", rep.Err, s.read("ubitofu.base.json"))
 	}
 }

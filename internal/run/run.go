@@ -251,7 +251,8 @@ func warnUnused(opts Options, decisions []merge.Decision) {
 func changed(rep *report.Report, names []string) {
 	rep.ChangedPaths = names
 	rep.CoverageChanged = slices.Contains(names, coverageName)
-	rep.Changed = slices.ContainsFunc(names, func(n string) bool { return n != coverageName })
+	// The base file alone is upkeep, such as after an apply: no drift is waiting.
+	rep.Changed = slices.ContainsFunc(names, func(n string) bool { return n != coverageName && n != base.Name })
 }
 
 // types lists the resource types the module has, which must all be served.
