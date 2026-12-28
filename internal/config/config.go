@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -185,6 +186,10 @@ func (c *Config) validate(lookupEnv func(string) (string, bool)) error {
 	// Any "@": a password holding "/" or a URL without a scheme parses as no user.
 	if strings.Contains(c.ControllerURL, "@") {
 		return errors.New("controller_url must not contain a user name or password")
+	}
+	// go-unifi drops a path, and the wrong place answering 404 reads as "not served".
+	if u, err := url.Parse(c.ControllerURL); err != nil || u.Host == "" || strings.Trim(u.Path, "/") != "" {
+		return errors.New("controller_url must be like https://HOST or https://HOST:PORT, with no path")
 	}
 	if c.Site == "" {
 		return errors.New("site is required")
