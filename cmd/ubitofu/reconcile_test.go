@@ -48,7 +48,7 @@ esac
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-	s := shell{connect: func(config.Config) (controller.Doer, func(error) bool, error) {
+	s := shell{connect: func(context.Context, *config.Config) (controller.Doer, func(error) bool, error) {
 		return emptyController{}, nil, nil
 	}}
 	cfg := config.Config{Workdir: t.TempDir(), Site: "default"}
@@ -99,7 +99,7 @@ func TestGenerateCommand(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "main.tf"), []byte("resource \"unifi_wlan\" \"a\" {}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s := shell{connect: func(config.Config) (controller.Doer, func(error) bool, error) {
+	s := shell{connect: func(context.Context, *config.Config) (controller.Doer, func(error) bool, error) {
 		return emptyController{}, nil, nil
 	}}
 	output := filepath.Join(t.TempDir(), "report")

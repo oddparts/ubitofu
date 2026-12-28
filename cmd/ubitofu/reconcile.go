@@ -16,11 +16,7 @@ import (
 )
 
 // connector makes the controller client, and says which of its errors is a 404.
-type connector func(config.Config) (controller.Doer, func(error) bool, error)
-
-func noClient(config.Config) (controller.Doer, func(error) bool, error) {
-	return nil, nil, errors.New("this build has no UniFi client yet")
-}
+type connector func(context.Context, *config.Config) (controller.Doer, func(error) bool, error)
 
 // shell runs the commands.
 type shell struct{ connect connector }
@@ -45,7 +41,7 @@ func (s shell) run(ctx context.Context, cfg config.Config, opts options, command
 		defer func() { err = errors.Join(err, out.Close()) }()
 	}
 	rep := report.Report{Command: command, DryRun: opts.dryRun}
-	api, notFound, err := s.connect(cfg)
+	api, notFound, err := s.connect(ctx, &cfg)
 	if err != nil {
 		rep.Err = err
 	} else {

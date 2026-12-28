@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"oddparts.dev/ubitofu/internal/client"
 	"oddparts.dev/ubitofu/internal/config"
 )
 
@@ -34,9 +35,6 @@ const usage = `usage:
   ubitofu reconcile [--dry-run] [--detailed-exitcode] [--allow-delete ADDRESS]...
   ubitofu generate
   ubitofu --version
-
-This Go build is unfinished: it has no UniFi client yet, so both commands fail
-once the flags and the config file are checked.
 
 flags:
 `
@@ -71,7 +69,7 @@ type runner interface {
 	Generate(context.Context, config.Config, options) (outcome, error)
 }
 
-var commands runner = shell{connect: noClient}
+var commands runner = shell{connect: client.New}
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
