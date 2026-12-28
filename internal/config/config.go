@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 James Braid
+
+// Package config reads ubitofu.toml: flat `key = value` lines, parsed as HCL
+// attributes. No error repeats a value from the file, which may be a secret.
+package config
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
+	"github.com/zclconf/go-cty/cty"
+)
+
+// Config is the loaded and validated configuration.
+type Config struct {
+	ControllerURL  string
+	Site           string
+	Workdir        string // absolute
+	Dialect        string // "unifi-os" or "classic"
+	APIKeySource   string // "env" or "op"
+	APIKeyRef      string
+	Username       string
+	PasswordSource string // "env" or "op"
+	PasswordRef    string
+	VerifyTLS      bool
+	CABundle       string
+
+	// Set only when the matching source is "env"; an "op" ref is read at use.
+	APIKey   Secret
+	Password Secret
+}
+
+// Secret is a credential that formats and marshals as "(sensitive)".
+type Secret string
+
+const redacted = "(sensitive)"
+
+// Format implements fmt.Formatter, so no verb prints the value.
+func (Secret) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, redacted) }
+
+// MarshalText implements encoding.TextMarshaler.
+func (Secret) MarshalText() ([]byte, error) { return []byte(redacted), nil }
+
+var (
+	tableLine = regexp.MustCompile(`(?m)^[ \t]*\[`)
+	envName   = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
+)
+
+// Load reads and validates the file at path. lookupEnv is os.LookupEnv outside tests.
+func Load(path string, lookupEnv func(string) (string, bool)) (Config, error) {
+	cfg := Config{Workdir: ".", Dialect: "unifi-os", VerifyTLS: true}
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return Config{}, err
+	}
+	if err := cfg.parse(path, src); err != nil {
+		return Config{}, err
+	}
+	if err := cfg.validate(lookupEnv); err != nil {
+		return Config{}, fmt.Errorf("%s: %w", path, err)
+	}
+	if cfg.Workdir, err = filepath.Abs(cfg.Workdir); err != nil {
+		return Config{}, err
+	}
+	return cfg, nil
+}
+
+func (c *Config) keys() map[string]any {
+	return map[string]any{
+		"controller_url":  &c.ControllerURL,
+		"site":            &c.Site,
+		"workdir":         &c.Workdir,
+		"dialect":         &c.Dialect,
+		"api_key_source":  &c.APIKeySource,
+		"api_key_ref":     &c.APIKeyRef,
+		"username":        &c.Username,
+		"password_source": &c.PasswordSource,
+		"password_ref":    &c.PasswordRef,
+		"verify_tls":      &c.VerifyTLS,
+		"ca_bundle":       &c.CABundle,
+	}
+}
+
+func (c *Config) parse(path string, src []byte) error {
+	const noTables = "tables ([section]) are not supported; write every key at the top level"
+	file, diags := hclsyntax.ParseConfig(src, path, hcl.InitialPos)
+	if diags.HasErrors() {
+		if loc := tableLine.FindIndex(src); loc != nil {
+			return fmt.Errorf("%s:%d: %s", path, 1+strings.Count(string(src[:loc[0]]), "\n"), noTables)
+		}
+		d := diags[0]
+		if d.Subject == nil {
+			return fmt.Errorf("%s: %s", path, d.Summary)
+		}
+		msg := d.Summary
+		if at := d.Subject.Start.Byte; at < len(src) && src[at] == '\'' {
+			msg = "strings take double quotes, not single quotes"
+		}
+		return fmt.Errorf("%s:%d: %s", path, d.Subject.Start.Line, msg)
+	}
+	body, ok := file.Body.(*hclsyntax.Body)
+	if !ok {
+		return fmt.Errorf("%s: not a list of key = value lines", path)
+	}
+	if len(body.Blocks) > 0 {
+		return fmt.Errorf("%s:%d: %s", path, body.Blocks[0].TypeRange.Start.Line, noTables)
+	}
+
+	keys := c.keys()
+	attrs := slices.SortedFunc(maps.Values(body.Attributes), func(a, b *hclsyntax.Attribute) int {
+		return cmp.Compare(a.SrcRange.Start.Byte, b.SrcRange.Start.Byte)
+	})
+	for _, attr := range attrs {
+		at := fmt.Sprintf("%s:%d", path, attr.SrcRange.Start.Line)
+		dst, known := keys[attr.Name]
+		if !known {
+			return fmt.Errorf("%s: %w", at, unknownKey(attr.Name, keys))
+		}
+		v, diags := attr.Expr.Value(nil)
+		valid := !diags.HasErrors() && !v.IsNull()
+		switch dst := dst.(type) {
+		case *string:
+			if !valid || v.Type() != cty.String {
+				return fmt.Errorf("%s: %s must be a double-quoted string", at, attr.Name)
+			}
+			*dst = v.AsString()
+		case *bool:
+			if !valid || v.Type() != cty.Bool {
+				return fmt.Errorf("%s: %s must be true or false", at, attr.Name)
+			}
+			*dst = v.True()
+		}
+	}
+	return nil
+}
+
+func unknownKey(name string, keys map[string]any) error {
+	switch name {
+	case "op_vault":
+		return errors.New(`op_vault was removed; delete it and keep the full op:// reference in "api_key_ref" or "password_ref"`)
+	case "api_url": // the provider's name for it, too far off for edit distance
+		return errors.New(`unknown key "api_url"; did you mean "controller_url"?`)
+	}
+	closest := slices.MinFunc(slices.Sorted(maps.Keys(keys)), func(a, b string) int {
+		return cmp.Compare(distance(name, a), distance(name, b))
+	})
+	return fmt.Errorf("unknown key %q; did you mean %q?", name, closest)
+}
+
+// distance is the Levenshtein edit distance.
+func distance(a, b string) int {
+	row := make([]int, len(b)+1)
+	for j := range row {
+		row[j] = j
+	}
+	for i := range len(a) {
+		diag := row[0]
+		row[0] = i + 1
+		for j := range len(b) {
+			cost := 1
+			if a[i] == b[j] {
+				cost = 0
+			}
+			diag, row[j+1] = row[j+1], min(row[j]+1, row[j+1]+1, diag+cost)
+		}
+	}
+	return row[len(b)]
+}
+
+func (c *Config) validate(lookupEnv func(string) (string, bool)) error {
+	if c.ControllerURL == "" {
+		return errors.New("controller_url is required")
+	}
+	if c.Site == "" {
+		return errors.New("site is required")
+	}
+	if c.CABundle != "" {
+		if !c.VerifyTLS {
+			return errors.New("ca_bundle cannot be used when verify_tls is false")
+		}
+		if info, err := os.Stat(c.CABundle); err != nil || !info.Mode().IsRegular() {
+			return errors.New("ca_bundle must name an existing regular file")
+		}
+	}
+	switch c.Dialect {
+	case "unifi-os":
+		return credential("api_key", c.APIKeySource, c.APIKeyRef, &c.APIKey, lookupEnv)
+	case "classic":
+		if c.Username == "" {
+			return errors.New(`username is required by dialect "classic"`)
+		}
+		return credential("password", c.PasswordSource, c.PasswordRef, &c.Password, lookupEnv)
+	}
+	return errors.New(`dialect must be "unifi-os" or "classic"`)
+}
+
+func credential(name, source, ref string, dst *Secret, lookupEnv func(string) (string, bool)) error {
+	if source != "env" && source != "op" {
+		return fmt.Errorf(`%s_source must be "env" or "op"`, name)
+	}
+	if ref == "" {
+		return fmt.Errorf("%s_ref is required", name)
+	}
+	if source == "op" {
+		return nil
+	}
+	value, _ := lookupEnv(ref)
+	if value == "" {
+		// A ref that does not look like a variable name may be a pasted secret.
+		variable := "the environment variable named by " + name + "_ref"
+		if envName.MatchString(ref) {
+			variable = "environment variable " + ref
+		}
+		return fmt.Errorf("%s is unset or empty", variable)
+	}
+	*dst = Secret(value)
+	return nil
+}

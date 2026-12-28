@@ -18,6 +18,8 @@ ubitofu-imports.tf
 *.tfstate.*
 tofu.plan
 *.tfplan
+# binary from `go build ./cmd/ubitofu`
+/ubitofu
 # local scratch / real-controller output (keep the public repo synthetic-only)
 /scratch/
 /local/
