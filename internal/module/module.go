@@ -217,7 +217,7 @@ func (m *Module) native(f *File) error {
 			if to := b.Body.Attributes["to"]; to != nil {
 				t := target(to.Expr)
 				m.Imports = append(m.Imports, Import{To: format(t), File: f, Range: b.DefRange(), Block: b})
-				from = resourceOf(t)
+				from = ResourceOf(t)
 			}
 		}
 		m.body(f, from, b.Body)
@@ -237,7 +237,7 @@ func (m *Module) body(f *File, from string, body *hclsyntax.Body) {
 }
 
 func (m *Module) use(f *File, from string, t hcl.Traversal, line int) {
-	if to := resourceOf(t); to != "" && to != from {
+	if to := ResourceOf(t); to != "" && to != from {
 		m.refs[to] = append(m.refs[to], Ref{File: f.Name, Line: line, From: from})
 	}
 }
@@ -266,7 +266,7 @@ func (m *Module) jsonFile(f *File) error {
 			var t hcl.Traversal
 			if parsed := parseString(to.Expr); parsed != nil {
 				t = target(parsed)
-				from = resourceOf(t)
+				from = ResourceOf(t)
 				for _, v := range parsed.Variables() {
 					m.use(f, from, v, to.Expr.Range().Start.Line)
 				}
@@ -349,8 +349,8 @@ func target(e hcl.Expression) hcl.Traversal {
 	return t
 }
 
-// resourceOf is the type.name a traversal reads, or "".
-func resourceOf(t hcl.Traversal) string {
+// ResourceOf is the type.name a traversal reads, or "".
+func ResourceOf(t hcl.Traversal) string {
 	if len(t) < 2 {
 		return ""
 	}
