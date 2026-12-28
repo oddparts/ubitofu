@@ -188,13 +188,14 @@ func (e *Editor) Remove(address string, c Change) *Refusal {
 // DeleteResource removes resources, their comments and their import blocks.
 // Pass every deletion of the run at once: uses inside them do not count. Call it
 // after Set and Remove, so that uses they drop do not count either.
-func (e *Editor) DeleteResource(addresses ...string) []*Refusal {
-	var refused []*Refusal
+// The refusals are by address.
+func (e *Editor) DeleteResource(addresses ...string) map[string]*Refusal {
+	refused := map[string]*Refusal{}
 	doomed := map[string]map[*file][]patch{}
 	for _, address := range addresses {
 		patches, no := e.deletion(address)
 		if no != nil {
-			refused = append(refused, no)
+			refused[address] = no
 			continue
 		}
 		doomed[address] = patches
@@ -210,7 +211,7 @@ func (e *Editor) DeleteResource(addresses ...string) []*Refusal {
 		again = false
 		for _, address := range slices.Sorted(maps.Keys(doomed)) {
 			if no := e.dangling(address, doomed, current); no != nil {
-				refused = append(refused, no)
+				refused[address] = no
 				delete(doomed, address)
 				again = true
 				break
@@ -230,8 +231,11 @@ func (e *Editor) DeleteResource(addresses ...string) []*Refusal {
 		own := blocksWhere(goes(func(a string) bool { return a == address }))
 		rest := func(source []byte) []string { return untouched(source, own) }
 		if no := e.commit(doomed[address], rest, gone, bug); no != nil {
-			refused = append(refused, no)
+			refused[address] = no
 		}
+	}
+	if len(refused) == 0 {
+		return nil
 	}
 	return refused
 }

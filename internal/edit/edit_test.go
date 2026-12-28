@@ -281,7 +281,7 @@ func TestAddressRefusals(t *testing.T) {
 		if len(no) != 1 {
 			t.Fatal(address, no)
 		}
-		check(t, e, no[0], nil, why)
+		check(t, e, no[address], nil, why)
 	}
 }
 
@@ -333,8 +333,8 @@ func TestDangling(t *testing.T) {
 	if len(no) != 2 {
 		t.Fatal(no)
 	}
-	check(t, e, no[0], nil, "b.tf:2")
-	check(t, e, no[1], nil, "a.tf:1: not deleted: z.gone was deleted in UniFi but is still used at a.tf:4. Remove those uses first.")
+	check(t, e, no["z.user"], nil, "b.tf:2")
+	check(t, e, no["z.gone"], nil, "a.tf:1: not deleted: z.gone was deleted in UniFi but is still used at a.tf:4. Remove those uses first.")
 
 	// Deleting the user too, or dropping its use first, frees the object.
 	delete(files, "b.tf")
@@ -359,8 +359,8 @@ func TestDangling(t *testing.T) {
 	if len(no) != 1 {
 		t.Fatal(no)
 	}
-	if !strings.Contains(no[0].Why, "j.tf.json:1") {
-		t.Error(no[0])
+	if !strings.Contains(no["z.gone"].Why, "j.tf.json:1") {
+		t.Error(no["z.gone"])
 	}
 }
 
