@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 James Braid
 
-// Package run does one reconcile: it reads the module, the controller and a
-// plan, decides, edits in memory and only then writes.
+// Package run does one reconcile or generate: it reads the module, the
+// controller and a plan, decides, edits in memory and only then writes.
 package run
 
 import (
@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,6 +26,7 @@ import (
 	"oddparts.dev/ubitofu/internal/edit"
 	"oddparts.dev/ubitofu/internal/merge"
 	"oddparts.dev/ubitofu/internal/module"
+	"oddparts.dev/ubitofu/internal/policy"
 	"oddparts.dev/ubitofu/internal/report"
 	"oddparts.dev/ubitofu/internal/tofu"
 	"oddparts.dev/ubitofu/internal/value"
@@ -49,6 +51,8 @@ type Options struct {
 	Wire        coverage.Wire // the provider's fields; nil leaves them unchecked
 	Warn        func(error)   // failures that do not stop the run
 
+	generate bool // set by Generate
+
 	// Tests inject failures here.
 	built       func(map[string][]byte)
 	beforeWrite func(map[string][]byte)
@@ -59,10 +63,37 @@ type Options struct {
 // Reconcile does one run. A failure is in the report's Err.
 func Reconcile(ctx context.Context, opts Options) report.Report {
 	rep := report.Report{DryRun: opts.DryRun}
+	if opts.generate {
+		rep.Command = report.Generate
+	}
 	if err := reconcile(ctx, opts, &rep); err != nil {
 		rep.Err = redact(err, opts.Config)
 	}
 	return rep
+}
+
+// Generate takes every adoptable object into a module that has no unifi_
+// resource: a reconcile that may also add the types only generate writes.
+func Generate(ctx context.Context, opts Options) report.Report {
+	opts.generate = true
+	return Reconcile(ctx, opts)
+}
+
+// onlyNew refuses a module that already has UniFi objects: keeping those up to
+// date is reconcile's work.
+func onlyNew(m *module.Module) error {
+	declared := slices.Collect(maps.Keys(m.Resources))
+	for _, i := range m.Imports {
+		declared = append(declared, i.To)
+	}
+	slices.Sort(declared)
+	for _, address := range declared {
+		if strings.HasPrefix(address, "unifi_") {
+			return fmt.Errorf("the module already has %s; generate is for a module with no unifi_ resources. "+
+				"Run ubitofu reconcile instead", address)
+		}
+	}
+	return nil
 }
 
 // redact cuts the credentials from an error the controller client worded.
@@ -101,6 +132,11 @@ func reconcile(ctx context.Context, opts Options, rep *report.Report) error {
 	if err != nil {
 		return err
 	}
+	if opts.generate {
+		if err := onlyNew(m); err != nil {
+			return err
+		}
+	}
 	baseRead, err := readFile(filepath.Join(dir, base.Name))
 	if err != nil {
 		return err
@@ -138,6 +174,12 @@ func reconcile(ctx context.Context, opts Options, rep *report.Report) error {
 	code := newCode(m, schema, plan)
 	input := merge.Input{Base: captures, AllowDelete: opts.AllowDelete}
 	input.Objects, input.Unmanaged = objects(code, plan, inv, opts.Config.Site)
+	if opts.generate {
+		for i, u := range input.Unmanaged {
+			p, _ := policy.For(u.Type)
+			input.Unmanaged[i].Adopt = u.Adopt || p.Adoption == policy.ByGenerate
+		}
+	}
 	rep.Objects = code.describe(plan)
 	result := merge.Decide(input)
 	code.dropProviderOnly(&result)

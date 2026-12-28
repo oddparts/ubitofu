@@ -66,7 +66,14 @@ const schemaJSON = `{"format_version":"1.0","provider_schemas":{"example/unifi":
   "index":{"type":"number","required":true},"name":{"type":"string","optional":true},
   "poe_mode":{"type":"string","optional":true,"computed":true},"state":{"type":"string","computed":true}}}}}}},
 "random_pet":{"version":0,"block":{"attributes":{"length":{"type":"number","optional":true,"computed":true}}}},
-"unifi_site":{"version":0,"block":{"attributes":{"id":{"type":"string","computed":true}}}}
+"unifi_site":{"version":0,"block":{"attributes":{"id":{"type":"string","computed":true},
+ "name":{"type":"string","optional":true,"computed":true},"description":{"type":"string","required":true}}}},
+"unifi_network":{"version":0,"block":{"attributes":{"id":{"type":"string","computed":true},
+ "name":{"type":"string","required":true},"vlan":{"type":"number","optional":true}}}},
+"unifi_setting":{"version":0,"block":{"attributes":{"id":{"type":"string","computed":true},
+ "site":{"type":"string","optional":true,"computed":true},
+ "mgmt":{"optional":true,"computed":true,"nested_type":{"nesting_mode":"single","attributes":{
+  "led_enabled":{"type":"bool","optional":true},"ssh_password":{"type":"string","optional":true,"sensitive":true}}}}}}}
 }}}}`
 
 func TestMain(m *testing.M) {
@@ -193,6 +200,13 @@ func (w world) plan(generates bool) (object, error) {
 	}
 	for address, v := range w.Data {
 		add(address, v)
+	}
+	// A pending import can be referred to, as in a real plan.
+	for _, i := range m.Imports {
+		v, diags := i.Block.Body.Attributes["id"].Expr.Value(nil)
+		if !diags.HasErrors() && w.State[i.To] == nil && w.Reads[v.AsString()] != nil {
+			add(i.To, w.Reads[v.AsString()])
+		}
 	}
 	roots, data := map[string]cty.Value{}, map[string]cty.Value{}
 	for typ, names := range trees {
