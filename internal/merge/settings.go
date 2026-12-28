@@ -155,7 +155,7 @@ func (m *merger) compare(at place, pending bool, state, desired, live value.Valu
 		switch {
 		case len(value.Diff(from, live)) == 0:
 		case at.omitted:
-			m.say(at, Info, Unmanaged, desired, live)
+			m.say(at, Info, Unmanaged, from, live)
 		default:
 			m.say(at, Attention, UnknownCode, desired, live)
 		}
@@ -166,7 +166,7 @@ func (m *merger) compare(at place, pending bool, state, desired, live value.Valu
 		case !at.omitted && !value.Equal(desired, live) && len(value.Diff(from, live)) > 0:
 			m.say(at, Attention, UnknownCode, desired, live)
 		case at.omitted && len(value.Diff(from, live)) > 0:
-			m.say(at, Info, Unmanaged, desired, live)
+			m.say(at, Info, Unmanaged, from, live)
 			// Unrecorded, UniFi setting it again would read as a code change.
 			if unset {
 				m.record(at, state, live, false)

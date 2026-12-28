@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"oddparts.dev/ubitofu/internal/merge"
 	"oddparts.dev/ubitofu/internal/value"
 )
 
@@ -201,7 +202,11 @@ func compared(i item) string {
 	if i.Old == nil {
 		return ""
 	}
-	return "Code had: " + shown(i.old) + ". UniFi has: " + shown(i.new) + "."
+	was := "Code had: "
+	if i.Reason == merge.Unmanaged {
+		was = "Was: "
+	}
+	return was + shown(i.old) + ". UniFi has: " + shown(i.new) + "."
 }
 
 func shown(v value.Value) string {

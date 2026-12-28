@@ -50,7 +50,7 @@ func lines(r Result) []string {
 		if d.Path != "" {
 			s += " " + d.Path
 		}
-		if d.Kind == Capture {
+		if d.Kind == Capture || d.Reason == Unmanaged {
 			s += fmt.Sprintf(" %v->%v", d.Old, d.New)
 		}
 		out = append(out, s)
@@ -134,7 +134,7 @@ func TestSettings(t *testing.T) {
 		{
 			name: "unwritten and unknown", state: name("a"), desired: obj(m{"name": unknown}), live: name("b"),
 			with: func(o *Object) { o.Omitted = map[string]bool{"name": true} },
-			want: []string{"info unmanaged_change name"},
+			want: []string{`info unmanaged_change name "a"->"b"`},
 		},
 
 		{
@@ -186,7 +186,7 @@ func TestSettings(t *testing.T) {
 		{
 			name: "plan keeps the computed value", state: name("a"), desired: name("b"), live: name("b"),
 			with: func(o *Object) { o.Omitted = map[string]bool{"name": true} },
-			want: []string{"info unmanaged_change name"},
+			want: []string{`info unmanaged_change name "a"->"b"`},
 		},
 		{
 			name: "ignore_changes", state: name("a"), desired: name("b"), live: name("b"),

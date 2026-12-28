@@ -1016,7 +1016,7 @@ func TestDeviceStatisticsAreNotChanges(t *testing.T) {
 			}
 		}
 		// What a person changed is still there.
-		if !strings.Contains(text, `UniFi has: "renamed"`) || n == 0 && !strings.Contains(text, "port_override[index=1].name") {
+		if !strings.Contains(text, `Was: "switch". UniFi has: "renamed"`) || n == 0 && !strings.Contains(text, "port_override[index=1].name") {
 			t.Errorf("run %d lacks a real change:\n%s", n+1, text)
 		}
 	}
