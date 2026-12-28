@@ -105,6 +105,7 @@ jobs:
 
   # The Go rewrite, which lives beside the Python package until it replaces it.
   go:
+    needs: pythons
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -115,9 +116,17 @@ jobs:
       - name: gofmt
         run: test -z "$(gofmt -l . | tee /dev/stderr)"
       - run: go vet ./...
+      # internal/parity runs the Python package beside the Go code.
+      - name: Install the Python package
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          "$HOME/.local/bin/uv" venv --python "${{ needs.pythons.outputs.oldest }}" --python-preference only-managed .venv
+          "$HOME/.local/bin/uv" pip install --python .venv -c ci/constraints.txt -e .
       - run: go test -race ./...
         env:
           CGO_ENABLED: "1"
+          UBITOFU_PYTHON: ${{ github.workspace }}/.venv/bin/python
+          UBITOFU_PARITY_REQUIRED: "1"
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.15.0
