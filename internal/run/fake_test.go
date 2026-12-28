@@ -63,6 +63,7 @@ const schemaJSON = `{"format_version":"1.0","provider_schemas":{"example/unifi":
  "block_types":{"port_override":{"nesting_mode":"set","block":{"attributes":{
   "index":{"type":"number","required":true},"name":{"type":"string","optional":true},
   "poe_mode":{"type":"string","optional":true,"computed":true},"state":{"type":"string","computed":true}}}}}}},
+"random_pet":{"version":0,"block":{"attributes":{"length":{"type":"number","optional":true,"computed":true}}}},
 "unifi_site":{"version":0,"block":{"attributes":{"id":{"type":"string","computed":true}}}}
 }}}}`
 

@@ -354,6 +354,17 @@ func TestListingThatProvesNothingDeletesNothing(t *testing.T) {
 	}
 }
 
+func TestOtherProvidersAreLeftAlone(t *testing.T) {
+	const main = "resource \"random_pet\" \"a\" {\n  length = 2\n}\n"
+	s := newSite(t, map[string]string{"main.tf": main})
+	s.world.State["random_pet.a"] = object{"length": 2}
+	s.world.Live["random_pet.a"] = object{"length": 3}
+	rep := run(t, s.options())
+	if rep.Err != nil || rep.Changed || s.read("main.tf") != main || strings.Contains(human(rep), "random_pet") {
+		t.Errorf("%v\n%s", rep.Err, human(rep))
+	}
+}
+
 // A hand-written MAC in capitals is still found in the listing, and a device
 // under a new id is not deleted and added.
 func TestNewIDIsNotADeletion(t *testing.T) {

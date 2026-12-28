@@ -26,6 +26,10 @@ func objects(c *code, plan tofu.Plan, inv controller.Inventory, site string) ([]
 	var managed []merge.Object
 	owned := map[[2]string]bool{}
 	for _, change := range plan.Changes {
+		// Another provider's drift is not UniFi's to write.
+		if !strings.HasPrefix(change.Type, "unifi_") {
+			continue
+		}
 		p, known := policy.For(change.Type)
 		o := merge.Object{
 			Change: change, Type: change.Type, AskOnDelete: p.Deletion == policy.Ask, NoCreate: p.NoCreate,
