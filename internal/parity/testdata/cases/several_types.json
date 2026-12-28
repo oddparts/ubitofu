@@ -1,0 +1,89 @@
+{
+ "files": {
+  "main.tf": "resource \"unifi_network\" \"lab\" {\n  name    = \"lab\"\n  purpose = \"corporate\"\n  subnet  = \"192.0.2.1/24\"\n  vlan    = 20\n}\n\nresource \"unifi_dns_record\" \"nas\" {\n  name        = \"nas.example.test\"\n  record_type = \"A\"\n  value       = \"192.0.2.30\"\n}\n\nresource \"unifi_client\" \"tv\" {\n  mac      = \"02:00:00:00:00:02\"\n  name     = \"tv\"\n  fixed_ip = \"192.0.2.40\"\n}\n\nresource \"unifi_port_forward\" \"web\" {\n  name   = \"web\"\n  fwd_ip = \"192.0.2.50\"\n}\n"
+ },
+ "objects": [
+  {
+   "address": "unifi_network.lab",
+   "state": {
+    "site": "default",
+    "id": "n1",
+    "name": "lab",
+    "purpose": "corporate",
+    "subnet": "192.0.2.1/24",
+    "vlan": 20
+   },
+   "ui": {
+    "vlan": 30
+   }
+  },
+  {
+   "address": "unifi_dns_record.nas",
+   "state": {
+    "site": "default",
+    "id": "r1",
+    "name": "nas.example.test",
+    "record_type": "A",
+    "value": "192.0.2.30"
+   },
+   "ui": {
+    "value": "192.0.2.31"
+   }
+  },
+  {
+   "address": "unifi_client.tv",
+   "state": {
+    "site": "default",
+    "id": "c1",
+    "mac": "02:00:00:00:00:02",
+    "name": "tv",
+    "fixed_ip": "192.0.2.40"
+   },
+   "ui": {
+    "name": "television"
+   }
+  },
+  {
+   "address": "unifi_port_forward.web",
+   "state": {
+    "site": "default",
+    "id": "p1",
+    "name": "web",
+    "fwd_ip": "192.0.2.50"
+   },
+   "ui": {
+    "fwd_ip": "192.0.2.51"
+   }
+  }
+ ],
+ "records": {
+  "rest/networkconf": [
+   {
+    "_id": "n1",
+    "name": "lab",
+    "purpose": "corporate"
+   }
+  ],
+  "v2/api/site/{site}/static-dns": [
+   {
+    "_id": "r1",
+    "name": "nas.example.test",
+    "record_type": "A"
+   }
+  ],
+  "rest/user": [
+   {
+    "_id": "c1",
+    "name": "television",
+    "mac": "02:00:00:00:00:02",
+    "fixed_ip": "192.0.2.40"
+   }
+  ],
+  "rest/portforward": [
+   {
+    "_id": "p1",
+    "name": "web"
+   }
+  ]
+ }
+}

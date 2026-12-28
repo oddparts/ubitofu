@@ -1,0 +1,30 @@
+{
+ "files": {
+  "main.tf": "resource \"unifi_firewall_group\" \"web\" {\n  name    = \"web-servers\"\n  type    = \"address-group\"\n  members = [\"192.0.2.10\"]\n}\n"
+ },
+ "objects": [
+  {
+   "address": "unifi_firewall_group.web",
+   "state": {
+    "id": "fg-web",
+    "site": "default",
+    "name": "web-hosts",
+    "type": "address-group",
+    "members": [
+     "192.0.2.10"
+    ]
+   },
+   "code": {
+    "name": "web-servers"
+   }
+  }
+ ],
+ "records": {
+  "rest/firewallgroup": [
+   {
+    "_id": "fg-web",
+    "name": "web-hosts"
+   }
+  ]
+ }
+}

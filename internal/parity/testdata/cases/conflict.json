@@ -1,0 +1,7 @@
+{
+ "fixture": "conflict",
+ "files": {
+  "main.tf": "resource \"unifi_firewall_group\" \"lab\" {\n  name    = \"lab-clients\"\n  type    = \"address-group\"\n  members = [\"10.0.0.10\", \"10.0.0.11\"]\n}\n"
+ },
+ "site": "example"
+}

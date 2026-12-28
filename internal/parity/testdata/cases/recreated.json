@@ -1,0 +1,22 @@
+{
+ "fixture": "rekeyed",
+ "files": {
+  "main.tf": "resource \"unifi_firewall_group\" \"lab\" {\n  name    = \"lab-hosts\"\n  type    = \"address-group\"\n  members = [\"10.0.0.10\", \"10.0.0.11\"]\n}\n"
+ },
+ "reads": {
+  "6b08807767e846de0ac63c9b": {
+   "type": "unifi_firewall_group",
+   "values": {
+    "id": "6b08807767e846de0ac63c9b",
+    "site": "example",
+    "name": "lab-hosts",
+    "type": "address-group",
+    "members": [
+     "10.0.0.10",
+     "10.0.0.11"
+    ]
+   }
+  }
+ },
+ "site": "example"
+}

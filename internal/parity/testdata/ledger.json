@@ -1,0 +1,71 @@
+{
+ "attention_beside_edit": {
+  "file main.tf: from line 8 python has \"  name    = \\\"b-old\\\"\\n\", go has \"  name    = \\\"b-new\\\"\\n\"": "Go writes the other objects' captures when one needs a person; Python writes nothing.",
+  "item only from python: live_only_change unifi_firewall_group.b": "Go names the captured setting; Python lists no path for a capture.",
+  "item only from go: live_only_change unifi_firewall_group.b name": "Go names the captured setting; Python lists no path for a capture."
+ },
+ "code_only": {
+  "item only from python: code_only_change unifi_firewall_group.web": "Go no longer reports a change that only the code made."
+ },
+ "deleted": {
+  "item only from python: controller_resource_deleted unifi_firewall_group.lab": "Go's deletion limit (five, or every object of a type) is reported as such; Python reports every deletion and blocks.",
+  "item only from go: deletion_limit unifi_firewall_group.lab": "Go's deletion limit (five, or every object of a type) is reported as such; Python reports every deletion and blocks."
+ },
+ "deleted_one": {
+  "exit: python 3, go 0": "Go takes a UI deletion out of the code; Python only does that for devices and blocks.",
+  "file main.tf: from line 1 python has \"resource \\\"unifi_firewall_group\\\" \\\"one\\\" {\\n  name    = \\\"one\\\"\\n  type    = \\\"address-group\\\"\\n  members = [\\\"192.0.2.10\\\"]\\n}\\n\\nresource \\\"unifi_firewall_group\\\" \\\"kept\\\" {\\n  name    = \\\"kept\\\"\\n  type    = \\\"address-group\\\"\\n  members = [\\\"192.0.2.10\\\"]\\n}\\n\\nimport {\\n  to = unifi_firewall_group.one\\n  id = \\\"fg-one\\\"\\n\", go has \"resource \\\"unifi_firewall_group\\\" \\\"kept\\\" {\\n  name    = \\\"kept\\\"\\n  type    = \\\"address-group\\\"\\n  members = [\\\"192.0.2.10\\\"]\\n\"": "Go takes a UI deletion out of the code; Python only does that for devices and blocks."
+ },
+ "five_deletions": {
+  "item only from python: controller_resource_deleted unifi_firewall_group.five": "Go's deletion limit (five, or every object of a type) is reported as such; Python reports every deletion and blocks.",
+  "item only from python: controller_resource_deleted unifi_firewall_group.four": "Go's deletion limit (five, or every object of a type) is reported as such; Python reports every deletion and blocks.",
+  "item only from python: controller_resource_deleted unifi_firewall_group.one": "Go's deletion limit (five, or every object of a type) is reported as such; Python reports every deletion and blocks.",
+  "item only from python: controller_resource_deleted unifi_firewall_group.three": "Go's deletion limit (five, or every object of a type) is reported as such; Python reports every deletion and blocks.",
+  "item only from python: controller_resource_deleted unifi_firewall_group.two": "Go's deletion limit (five, or every object of a type) is reported as such; Python reports every deletion and blocks.",
+  "item only from go: deletion_limit unifi_firewall_group.five": "Go's deletion limit (five, or every object of a type) is reported as such; Python reports every deletion and blocks.",
+  "item only from go: deletion_limit unifi_firewall_group.four": "Go's deletion limit (five, or every object of a type) is reported as such; Python reports every deletion and blocks.",
+  "item only from go: deletion_limit unifi_firewall_group.one": "Go's deletion limit (five, or every object of a type) is reported as such; Python reports every deletion and blocks.",
+  "item only from go: deletion_limit unifi_firewall_group.three": "Go's deletion limit (five, or every object of a type) is reported as such; Python reports every deletion and blocks.",
+  "item only from go: deletion_limit unifi_firewall_group.two": "Go's deletion limit (five, or every object of a type) is reported as such; Python reports every deletion and blocks."
+ },
+ "new_object": {
+  "file main.tf: from line 6 python has \"\", go has \"\\nimport {\\n  to = unifi_firewall_group.printer_hosts\\n  id = \\\"fg-new\\\"\\n}\\n\\nresource \\\"unifi_firewall_group\\\" \\\"printer_hosts\\\" {\\n  members = [\\\"192.0.2.20\\\", \\\"192.0.2.21\\\"]\\n  name    = \\\"Printer hosts\\\"\\n  site    = \\\"default\\\"\\n  type    = \\\"address-group\\\"\\n}\\n\"": "Go puts a new object in the file holding its type, in its own layout; Python writes reconciled_new.tf.",
+  "file reconciled_new.tf: only python has it: \"# ubitofu: reconcile-preview v1\\n\\nresource \\\"unifi_firewall_group\\\" \\\"printer_hosts\\\" {\\n  members = [\\n    \\\"192.0.2.20\\\",\\n    \\\"192.0.2.21\\\",\\n  ]\\n  name    = \\\"Printer hosts\\\"\\n  site    = \\\"default\\\"\\n  type    = \\\"address-group\\\"\\n}\\nimport {\\n  to = unifi_firewall_group.printer_hosts\\n  id = \\\"fg-new\\\"\\n}\\n\"": "Go puts a new object in the file holding its type, in its own layout; Python writes reconciled_new.tf."
+ },
+ "port_override": {
+  "exit: python 3, go 0": "Go edits keyed list elements in place; Python cannot edit a nested block and blocks.",
+  "file main.tf: from line 13 python has \"    name     = \\\"desk\\\"\\n\", go has \"    name     = \\\"printer\\\"\\n    poe_mode = \\\"auto\\\"\\n  }\\n\\n  port_override {\\n    index    = 3\\n    name     = \\\"camera\\\"\\n\"": "Go edits keyed list elements in place; Python cannot edit a nested block and blocks.",
+  "item only from go: live_only_change unifi_device.sw port_override.index=2.name": "Go edits keyed list elements in place; Python cannot edit a nested block and blocks.",
+  "item only from go: live_only_change unifi_device.sw port_override.index=3": "Go edits keyed list elements in place; Python cannot edit a nested block and blocks.",
+  "item only from python: source_ownership_ambiguous unifi_device.sw": "Go edits keyed list elements in place; Python cannot edit a nested block and blocks."
+ },
+ "recreated": {
+  "item only from go: controller_id_changed -": "Go gives no address to the new record it will not adopt; Python invents one.",
+  "item only from python: controller_id_changed unifi_firewall_group.lab_hosts": "Go gives no address to the new record it will not adopt; Python invents one."
+ },
+ "several_types": {
+  "item only from python: live_only_change unifi_client.tv": "Go names the captured setting; Python lists no path for a capture.",
+  "item only from go: live_only_change unifi_client.tv name": "Go names the captured setting; Python lists no path for a capture.",
+  "item only from python: live_only_change unifi_dns_record.nas": "Go names the captured setting; Python lists no path for a capture.",
+  "item only from go: live_only_change unifi_dns_record.nas value": "Go names the captured setting; Python lists no path for a capture.",
+  "item only from python: live_only_change unifi_network.lab": "Go names the captured setting; Python lists no path for a capture.",
+  "item only from go: live_only_change unifi_network.lab vlan": "Go names the captured setting; Python lists no path for a capture.",
+  "item only from python: live_only_change unifi_port_forward.web": "Go names the captured setting; Python lists no path for a capture.",
+  "item only from go: live_only_change unifi_port_forward.web fwd_ip": "Go names the captured setting; Python lists no path for a capture."
+ },
+ "ui_edit": {
+  "item only from python: live_only_change unifi_firewall_group.lab": "Go names the captured setting; Python lists no path for a capture.",
+  "item only from go: live_only_change unifi_firewall_group.lab name": "Go names the captured setting; Python lists no path for a capture."
+ },
+ "unmanaged_singletons": {
+  "file reconciled_new.tf: only python has it: \"# ubitofu: reconcile-preview v1\\n\\nresource \\\"unifi_setting\\\" \\\"setting\\\" {\\n  site = \\\"default\\\"\\n}\\nimport {\\n  to = unifi_setting.setting\\n  id = \\\"default\\\"\\n}\\nresource \\\"unifi_site\\\" \\\"default\\\" {\\n  description = \\\"Default\\\"\\n}\\nimport {\\n  to = unifi_site.default\\n  id = \\\"site1\\\"\\n}\\n\"": "Go never adopts unifi_setting or unifi_site in reconcile (generate does); Python writes both.",
+  "item only from python: live_resource_new unifi_setting.setting": "Go never adopts unifi_setting or unifi_site in reconcile (generate does); Python writes both.",
+  "item only from python: live_resource_new unifi_site.default": "Go never adopts unifi_setting or unifi_site in reconcile (generate does); Python writes both."
+ },
+ "withheld_secret": {
+  "exit: python 3, go 0": "Go keeps the code's value of a withheld secret and captures the rest; Python blocks.",
+  "file main.tf: from line 4 python has \"  hide_ssid  = false\\n\", go has \"  hide_ssid  = true\\n\"": "Go keeps the code's value of a withheld secret and captures the rest; Python blocks.",
+  "item only from go: live_only_change unifi_wlan.lab hide_ssid": "Go captures the object's other UI edit; Python captures none of a blocked object.",
+  "item only from python: live_secret_change_uncapturable unifi_wlan.lab": "Go keeps the code's value of a withheld secret and captures the rest; Python blocks.",
+  "item only from go: secret_suppressed unifi_wlan.lab passphrase": "Go keeps the code's value of a withheld secret and captures the rest; Python blocks."
+ }
+}

@@ -1,0 +1,263 @@
+{
+ "format_version": "1.0",
+ "provider_schemas": {
+  "registry.terraform.io/jamesbraid/unifi": {
+   "resource_schemas": {
+    "unifi_setting": {
+     "version": 0,
+     "block": {
+      "attributes": {
+       "id": {
+        "type": "string",
+        "computed": true
+       },
+       "site": {
+        "type": "string",
+        "optional": true,
+        "computed": true
+       }
+      }
+     }
+    },
+    "unifi_site": {
+     "version": 0,
+     "block": {
+      "attributes": {
+       "id": {
+        "type": "string",
+        "computed": true
+       },
+       "name": {
+        "type": "string",
+        "computed": true
+       },
+       "description": {
+        "type": "string",
+        "required": true
+       }
+      }
+     }
+    },
+    "unifi_network": {
+     "version": 0,
+     "block": {
+      "attributes": {
+       "id": {
+        "type": "string",
+        "computed": true
+       },
+       "site": {
+        "type": "string",
+        "optional": true,
+        "computed": true
+       },
+       "name": {
+        "type": "string",
+        "required": true
+       },
+       "purpose": {
+        "type": "string",
+        "required": true
+       },
+       "subnet": {
+        "type": "string",
+        "optional": true
+       },
+       "vlan": {
+        "type": "number",
+        "optional": true
+       }
+      }
+     }
+    },
+    "unifi_wlan": {
+     "version": 0,
+     "block": {
+      "attributes": {
+       "id": {
+        "type": "string",
+        "computed": true
+       },
+       "site": {
+        "type": "string",
+        "optional": true,
+        "computed": true
+       },
+       "name": {
+        "type": "string",
+        "required": true
+       },
+       "passphrase": {
+        "type": "string",
+        "optional": true,
+        "sensitive": true
+       },
+       "hide_ssid": {
+        "type": "bool",
+        "optional": true
+       }
+      }
+     }
+    },
+    "unifi_dns_record": {
+     "version": 0,
+     "block": {
+      "attributes": {
+       "id": {
+        "type": "string",
+        "computed": true
+       },
+       "site": {
+        "type": "string",
+        "optional": true,
+        "computed": true
+       },
+       "name": {
+        "type": "string",
+        "required": true
+       },
+       "record_type": {
+        "type": "string",
+        "required": true
+       },
+       "value": {
+        "type": "string",
+        "required": true
+       }
+      }
+     }
+    },
+    "unifi_client": {
+     "version": 0,
+     "block": {
+      "attributes": {
+       "id": {
+        "type": "string",
+        "computed": true
+       },
+       "site": {
+        "type": "string",
+        "optional": true,
+        "computed": true
+       },
+       "mac": {
+        "type": "string",
+        "required": true
+       },
+       "name": {
+        "type": "string",
+        "optional": true
+       },
+       "fixed_ip": {
+        "type": "string",
+        "optional": true
+       }
+      }
+     }
+    },
+    "unifi_port_forward": {
+     "version": 0,
+     "block": {
+      "attributes": {
+       "id": {
+        "type": "string",
+        "computed": true
+       },
+       "site": {
+        "type": "string",
+        "optional": true,
+        "computed": true
+       },
+       "name": {
+        "type": "string",
+        "required": true
+       },
+       "fwd_ip": {
+        "type": "string",
+        "optional": true
+       }
+      }
+     }
+    },
+    "unifi_device": {
+     "version": 0,
+     "block": {
+      "attributes": {
+       "id": {
+        "type": "string",
+        "computed": true
+       },
+       "site": {
+        "type": "string",
+        "optional": true,
+        "computed": true
+       },
+       "mac": {
+        "type": "string",
+        "required": true
+       },
+       "name": {
+        "type": "string",
+        "optional": true,
+        "computed": true
+       }
+      },
+      "block_types": {
+       "port_override": {
+        "nesting_mode": "list",
+        "block": {
+         "attributes": {
+          "index": {
+           "type": "number",
+           "required": true
+          },
+          "name": {
+           "type": "string",
+           "optional": true
+          },
+          "poe_mode": {
+           "type": "string",
+           "optional": true
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "unifi_firewall_group": {
+     "version": 0,
+     "block": {
+      "attributes": {
+       "id": {
+        "type": "string",
+        "computed": true
+       },
+       "site": {
+        "type": "string",
+        "optional": true,
+        "computed": true
+       },
+       "name": {
+        "type": "string",
+        "required": true
+       },
+       "type": {
+        "type": "string",
+        "optional": true,
+        "computed": true
+       },
+       "members": {
+        "type": [
+         "set",
+         "string"
+        ],
+        "optional": true
+       }
+      }
+     }
+    }
+   }
+  }
+ }
+}
