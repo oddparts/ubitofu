@@ -93,3 +93,18 @@ func TestOutcome(t *testing.T) {
 		}
 	}
 }
+
+func TestGenerateCommand(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.tf"), []byte("resource \"unifi_wlan\" \"a\" {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := shell{connect: func(config.Config) (controller.Doer, func(error) bool, error) {
+		return emptyController{}, nil, nil
+	}}
+	output := filepath.Join(t.TempDir(), "report")
+	_, err := s.Generate(t.Context(), config.Config{Workdir: dir, Site: "default"}, options{format: "human", output: output})
+	if err == nil || !strings.Contains(err.Error(), "ubitofu reconcile") {
+		t.Errorf("err = %v", err)
+	}
+}

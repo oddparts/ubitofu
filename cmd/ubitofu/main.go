@@ -35,8 +35,8 @@ const usage = `usage:
   ubitofu generate
   ubitofu --version
 
-This Go build is unfinished: it has no UniFi client yet, so reconcile fails
-once the flags and the config file are checked, and generate is not written.
+This Go build is unfinished: it has no UniFi client yet, so both commands fail
+once the flags and the config file are checked.
 
 flags:
 `
@@ -70,8 +70,6 @@ type runner interface {
 	Reconcile(context.Context, config.Config, options) (outcome, error)
 	Generate(context.Context, config.Config, options) (outcome, error)
 }
-
-var errUnimplemented = errors.New("not implemented yet")
 
 var commands runner = shell{connect: noClient}
 

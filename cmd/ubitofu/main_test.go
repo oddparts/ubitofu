@@ -117,7 +117,7 @@ func TestMainExit(t *testing.T) {
 		{name: "missing config", args: "reconcile --config none.toml", code: 1, stderr: "config: open none.toml"},
 		{name: "bad config", args: "generate --config bad.toml", code: 1, stderr: "single quotes"},
 		{name: "no client", args: "reconcile --format json", code: 1, stdout: `"error":"this build has no UniFi client yet"`, stderr: "reconcile: this build has no UniFi client"},
-		{name: "generate stub", args: "generate --verbose --timeout 1s", code: 1, stderr: "generate: not implemented yet"},
+		{name: "no client, generate", args: "generate --format json --timeout 1s", code: 1, stdout: `"command":"generate"`, stderr: "generate: this build has no UniFi client"},
 		{name: "done", mode: "clean", args: "generate"},
 		{name: "options arrive", mode: "echo", args: "reconcile --allow-delete a.b --allow-delete c.d --format json --output r.json", stdout: "a.b,c.d json r.json\n"},
 		{name: "pending", mode: "pending", args: "reconcile --dry-run"},

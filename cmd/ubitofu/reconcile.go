@@ -25,7 +25,17 @@ func noClient(config.Config) (controller.Doer, func(error) bool, error) {
 // shell runs the commands.
 type shell struct{ connect connector }
 
-func (s shell) Reconcile(ctx context.Context, cfg config.Config, opts options) (result outcome, err error) {
+func (s shell) Reconcile(ctx context.Context, cfg config.Config, opts options) (outcome, error) {
+	return s.run(ctx, cfg, opts, "reconcile", reconciler.Reconcile)
+}
+
+func (s shell) Generate(ctx context.Context, cfg config.Config, opts options) (outcome, error) {
+	return s.run(ctx, cfg, opts, report.Generate, reconciler.Generate)
+}
+
+func (s shell) run(ctx context.Context, cfg config.Config, opts options, command string,
+	do func(context.Context, reconciler.Options) report.Report,
+) (result outcome, err error) {
 	// Opened first, so a bad path fails before anything is written.
 	out := os.Stdout
 	if opts.output != "-" {
@@ -34,22 +44,18 @@ func (s shell) Reconcile(ctx context.Context, cfg config.Config, opts options) (
 		}
 		defer func() { err = errors.Join(err, out.Close()) }()
 	}
-	rep := report.Report{DryRun: opts.dryRun}
+	rep := report.Report{Command: command, DryRun: opts.dryRun}
 	api, notFound, err := s.connect(cfg)
 	if err != nil {
 		rep.Err = err
 	} else {
-		rep = reconciler.Reconcile(ctx, reconciler.Options{
+		rep = do(ctx, reconciler.Options{
 			Config: cfg, Controller: api, NotFound: notFound,
 			DryRun: opts.dryRun, AllowDelete: opts.allowDelete,
 			Warn: func(err error) { fmt.Fprintln(os.Stderr, "ubitofu:", err) },
 		})
 	}
 	return outcomeOf(rep), errors.Join(rep.Err, write(out, rep, opts.format))
-}
-
-func (shell) Generate(context.Context, config.Config, options) (outcome, error) {
-	return outcome{}, errUnimplemented
 }
 
 func outcomeOf(rep report.Report) outcome {
