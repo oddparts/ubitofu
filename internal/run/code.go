@@ -342,8 +342,8 @@ func ignoredPath(expr hclsyntax.Expression) string {
 	return path
 }
 
-// schemaAt says whether only the provider sets the setting at path, and whether
-// it is a set.
+// schemaAt says whether only the provider sets the setting at path or one above
+// it, and whether the setting is a set.
 func schemaAt(block *tfjson.SchemaBlock, path []edit.Step) (computed, set bool) {
 	if block == nil {
 		return false, false
@@ -355,7 +355,7 @@ func schemaAt(block *tfjson.SchemaBlock, path []edit.Step) (computed, set bool) 
 		}
 		set = false
 		if a := attributes[step.Name]; a != nil {
-			computed = a.Computed && !a.Optional && !a.Required
+			computed = computed || a.Computed && !a.Optional && !a.Required
 			set = a.AttributeType.IsSetType()
 			if nested := a.AttributeNestedType; nested != nil {
 				set = nested.NestingMode == tfjson.SchemaNestingModeSet

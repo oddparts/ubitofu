@@ -48,6 +48,18 @@ func objects(c *code, plan tofu.Plan, inv controller.Inventory, site string) ([]
 		managed = append(managed, o)
 	}
 
+	// An import block owns its object even if the plan's read lacks its id.
+	for _, i := range c.m.Imports {
+		typ, _, _ := strings.Cut(i.To, ".")
+		if p, known := policy.For(typ); known && i.Block != nil {
+			if a := i.Block.Body.Attributes["id"]; a != nil {
+				if v, diags := a.Expr.Value(c.eval); !diags.HasErrors() && v.IsKnown() && !v.IsNull() && v.Type() == cty.String {
+					owned[[2]string{p.Endpoint, fold(p, v.AsString())}] = true
+				}
+			}
+		}
+	}
+
 	var unmanaged []merge.UnmanagedObject
 	for _, record := range inv.Records {
 		p, known := policy.For(record.Type)

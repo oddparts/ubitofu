@@ -38,12 +38,14 @@ type object = map[string]any
 type world struct {
 	State, Live map[string]object // by address; a missing Live is deleted in UniFi
 	Data        map[string]object
-	Importing   []string
+	Reads       map[string]object // what an import reads, by id
+	Refuse      []string          // ids the provider will not import
 	Variables   map[string]struct {
 		Value     any
 		Sensitive bool
 	}
-	Fail string // the tofu command that fails, or "hang" for a plan that waits
+	// The tofu command that fails; "hang" and "hang-import" are plans that wait.
+	Fail string
 }
 
 const schemaJSON = `{"format_version":"1.0","provider_schemas":{"example/unifi":{"resource_schemas":{
@@ -89,24 +91,46 @@ func fakeTofu(path string, args []string) int {
 	case "providers":
 		_, _ = io.WriteString(os.Stdout, schemaJSON)
 	case "plan":
-		if w.Fail == "hang" {
-			_ = os.WriteFile(path+".planning", nil, 0o600)
-			time.Sleep(time.Minute)
-		}
-		return 0
+		return w.planTo(path, args)
 	case "show":
-		plan, err := w.plan()
+		data, err := os.ReadFile(args[len(args)-1])
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "Error:", err)
-			return 1
+			return 9
 		}
-		_ = json.NewEncoder(os.Stdout).Encode(plan)
+		_, _ = os.Stdout.Write(data)
+	}
+	return 0
+}
+
+func (w world) planTo(path string, args []string) int {
+	_, err := os.Stat("ubitofu-imports.tf")
+	imports := err == nil
+	if w.Fail == "hang" || w.Fail == "hang-import" && imports {
+		_ = os.WriteFile(path+".planning", nil, 0o600)
+		time.Sleep(time.Minute)
+	}
+	if w.Fail == "import" && imports {
+		fmt.Fprintln(os.Stderr, "Error: import broke")
+		return 2
+	}
+	generates := slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "-generate-config-out=") })
+	plan, err := w.plan(generates)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Error:", err)
+		return 1
+	}
+	data, err := json.Marshal(plan)
+	if err == nil {
+		err = os.WriteFile(strings.TrimPrefix(args[len(args)-1], "-out="), data, 0o600)
+	}
+	if err != nil {
+		return 9
 	}
 	return 0
 }
 
 // plan is what a refreshed plan of the module in this directory would show.
-func (w world) plan() (object, error) {
+func (w world) plan(generates bool) (object, error) {
 	m, err := module.Load(".")
 	if err != nil {
 		return nil, err
@@ -195,6 +219,34 @@ func (w world) plan() (object, error) {
 	}
 	roots["local"] = cty.ObjectVal(locals)
 
+	// Import blocks by target, and those whose resource no code declares.
+	ids := map[string]string{}
+	var changes, drift []object
+	for _, i := range m.Imports {
+		v, diags := i.Block.Body.Attributes["id"].Expr.Value(nil)
+		if diags.HasErrors() {
+			return nil, diags
+		}
+		id := v.AsString()
+		ids[i.To] = id
+		if m.Resources[i.To] != nil || w.State[i.To] != nil {
+			continue
+		}
+		typ, name, _ := strings.Cut(i.To, ".")
+		if !generates {
+			return nil, fmt.Errorf("%s has no configuration", i.To)
+		}
+		if slices.Contains(w.Refuse, id) || w.Reads[id] == nil {
+			return nil, fmt.Errorf("cannot import %s", id)
+		}
+		changes = append(changes, object{
+			"address": i.To, "mode": "managed", "type": typ, "name": name,
+			"change": object{
+				"actions": []string{"no-op"}, "before": w.Reads[id], "after": w.Reads[id], "importing": object{"id": id},
+			},
+		})
+	}
+
 	addresses := slices.Collect(maps.Keys(m.Resources))
 	for address := range w.State {
 		if m.Resources[address] == nil {
@@ -202,12 +254,15 @@ func (w world) plan() (object, error) {
 		}
 	}
 	slices.Sort(addresses)
-	var changes, drift []object
 	for _, address := range addresses {
 		typ, name, _ := strings.Cut(address, ".")
 		state, inState := w.State[address]
 		live, isLive := w.Live[address]
-		importing := slices.Contains(w.Importing, address)
+		id, importing := ids[address]
+		importing = importing && !inState
+		if importing && !isLive {
+			live, isLive = w.Reads[id], w.Reads[id] != nil
+		}
 		row := func(before, after any) object {
 			return object{
 				"address": address, "mode": "managed", "type": typ, "name": name,
@@ -264,7 +319,7 @@ func (w world) plan() (object, error) {
 							now = append(slices.Clone(was), now...)
 							for _, e := range now {
 								index, _ := evaluate(b.Body.Attributes["index"])
-								if e := e.(object); e["index"] == index {
+								if e, ok := e.(object); ok && e["index"] == index {
 									element[attr] = e[attr]
 								}
 							}
@@ -281,7 +336,9 @@ func (w world) plan() (object, error) {
 		}
 		change := row(before, after)
 		if importing {
-			change["change"].(object)["importing"] = object{"id": "x"}
+			change["change"] = object{
+				"actions": []string{"update"}, "before": before, "after": after, "importing": object{"id": id},
+			}
 		}
 		changes = append(changes, change)
 	}
@@ -350,7 +407,11 @@ func (a *api) Do(ctx context.Context, _, path string, _, out any) error {
 		body = records
 	}
 	data, err := json.Marshal(body)
-	*out.(*json.RawMessage) = data
+	raw, ok := out.(*json.RawMessage)
+	if !ok {
+		return fmt.Errorf("unexpected %T", out)
+	}
+	*raw = data
 	return err
 }
 
@@ -440,8 +501,9 @@ func (s *site) options() Options {
 		Controller: s.api,
 		NotFound:   func(err error) bool { return errors.Is(err, errNotFound) },
 		TofuBinary: exe,
-		TofuEnv:    append(os.Environ(), worldEnv+"="+s.worldTo),
-		Warn:       func(err error) { s.warnings = append(s.warnings, err.Error()) },
+		// A race build of the fake would sleep a second at every exit.
+		TofuEnv: append(os.Environ(), worldEnv+"="+s.worldTo, "GORACE=atexit_sleep_ms=0"),
+		Warn:    func(err error) { s.warnings = append(s.warnings, err.Error()) },
 	}
 }
 

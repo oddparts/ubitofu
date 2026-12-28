@@ -32,9 +32,8 @@ type files struct {
 	names []string // in the order to rename them
 }
 
-// check parses every new .tf file and orders the names: variables, other code,
-// files that lose a resource, COVERAGE.md and the base file last. An import
-// block whose resource is gone would stop the next plan, so it goes first.
+// check parses every new .tf file and sets the rename order. An import block
+// without its resource stops the next plan, so files losing a resource go late.
 func (f *files) check(m *module.Module) error {
 	old := map[string]int{}
 	for _, file := range m.Files {

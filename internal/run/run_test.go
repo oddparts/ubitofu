@@ -17,8 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"oddparts.dev/ubitofu/internal/edit"
-	"oddparts.dev/ubitofu/internal/merge"
 	"oddparts.dev/ubitofu/internal/report"
 	"oddparts.dev/ubitofu/internal/tofu"
 )
@@ -83,6 +81,7 @@ func lab(t *testing.T) *site {
 	s.ui("unifi_device.sw", "port_override", []any{port(1, "trunk"), port(2, "scanner"), port(3, "camera")})
 	s.gone("unifi_firewall_group.old")
 	s.api.records["rest/wlanconf"] = []object{{"_id": "w9", "name": "guests"}}
+	s.world.Reads = map[string]object{"w9": {"id": "w9", "name": "guests", "network_id": nil, "hide_ssid": true}}
 	return s
 }
 
@@ -139,14 +138,14 @@ func TestReconcile(t *testing.T) {
 	if !strings.Contains(s.read("COVERAGE.md"), "# Provider coverage") {
 		t.Error("no COVERAGE.md")
 	}
-	want := []string{"main.tf", "old.tf", "COVERAGE.md", "ubitofu.base.json"}
+	want := []string{"main.tf", "reconciled_new.tf", "old.tf", "COVERAGE.md", "ubitofu.base.json"}
 	if !slices.Equal(rep.ChangedPaths, want) || !rep.Changed || !rep.CoverageChanged {
 		t.Errorf("changed %v %v %v", rep.ChangedPaths, rep.Changed, rep.CoverageChanged)
 	}
 	text := human(rep)
 	for _, want := range []string{
-		"unifi_device.sw", "computed by an expression", "main.tf:", "another item that needs you", `with id "w9"`,
-		"New in UniFi.", "Deleted in UniFi. Removed from the code.",
+		"unifi_device.sw", "computed by an expression", "main.tf:", "another item that needs you", `id "w9"`,
+		"New in UniFi. Added to the code.", "(reconciled_new.tf:", "Deleted in UniFi. Removed from the code.",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("report lacks %q:\n%s", want, text)
@@ -168,9 +167,9 @@ func TestDryRunSaysWhatTheRunThenDoes(t *testing.T) {
 		t.Errorf("a dry run wrote: %v", got)
 	}
 	opts.DryRun = false
-	real := run(t, opts)
-	if dry.Err != nil || real.Err != nil {
-		t.Fatal(dry.Err, real.Err)
+	done := run(t, opts)
+	if dry.Err != nil || done.Err != nil {
+		t.Fatal(dry.Err, done.Err)
 	}
 	after := s.snapshot()
 	var differ []string
@@ -191,7 +190,7 @@ func TestDryRunSaysWhatTheRunThenDoes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := real.JSON()
+	b, err := done.JSON()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -370,13 +369,13 @@ func TestNewIDIsNotADeletion(t *testing.T) {
 }
 
 func TestPendingImportAndCreate(t *testing.T) {
-	s := newSite(t, map[string]string{"main.tf": groups})
+	main := groups + "\nimport {\n  to = unifi_firewall_group.lab\n  id = \"g1\"\n}\n"
+	s := newSite(t, map[string]string{"main.tf": main})
 	s.world.Live["unifi_firewall_group.lab"] = object{"id": "g1", "name": "lab", "members": []any{"10.0.0.1"}}
-	s.world.Importing = []string{"unifi_firewall_group.lab"}
 	s.api.records["rest/firewallgroup"] = []object{{"_id": "g1", "name": "lab"}}
 	rep := run(t, s.options())
 	text := human(rep)
-	if rep.Err != nil || s.read("main.tf") != groups || strings.Contains(text, `with id "g1"`) {
+	if rep.Err != nil || s.read("main.tf") != main || strings.Contains(text, `with id "g1"`) {
 		t.Errorf("%v\n%s", rep.Err, text)
 	}
 }
@@ -429,9 +428,8 @@ func failures() map[string]func(*site, *Options) {
 		"first rename fails": func(_ *site, o *Options) {
 			o.rename = func(string, string) error { return errors.New("read-only") }
 		},
-		"adopter fails": func(_ *site, o *Options) {
-			o.Adopt = func(context.Context, Found) (Adoption, error) { return Adoption{}, errors.New("import plan failed") }
-		},
+		// Not a refusal: tofu did not get as far as planning.
+		"import plan breaks": func(s *site, o *Options) { s.world.Fail = "import"; o.TofuEnv = s.options().TofuEnv },
 	}
 }
 
@@ -505,7 +503,7 @@ func TestRenameFailsMidway(t *testing.T) {
 		return os.Rename(from, to)
 	}
 	rep := run(t, opts)
-	want := "read-only\nwritten: main.tf\nnot written: old.tf, COVERAGE.md, ubitofu.base.json"
+	want := "read-only\nwritten: main.tf\nnot written: reconciled_new.tf, old.tf, COVERAGE.md, ubitofu.base.json"
 	if rep.Err == nil || rep.Err.Error() != want {
 		t.Fatalf("err = %v", rep.Err)
 	}
@@ -708,41 +706,126 @@ func TestWriteOrder(t *testing.T) {
 	if rep := run(t, opts); rep.Err != nil {
 		t.Fatal(rep.Err)
 	}
-	want := []string{"imports.tf", "main.tf", "old.tf", "COVERAGE.md", "ubitofu.base.json"}
+	want := []string{"imports.tf", "main.tf", "reconciled_new.tf", "old.tf", "COVERAGE.md", "ubitofu.base.json"}
 	if !slices.Equal(order, want) {
 		t.Errorf("order %v", order)
 	}
 }
 
-func TestAdopterSeam(t *testing.T) {
+func TestNewObjects(t *testing.T) {
 	s := lab(t)
-	s.api.records["rest/wlanconf"] = []object{{"_id": "w8", "name": "iot"}, {"_id": "w9", "name": "guests"}}
-	opts := s.options()
-	opts.Adopt = func(_ context.Context, found Found) (Adoption, error) {
-		var out Adoption
-		for _, d := range found.New {
-			if d.ImportID == "w8" {
-				out.Refused = append(out.Refused, report.Refused{
-					Type: d.Type, ImportID: d.ImportID, Reason: report.ImportRefused,
-					Refusal: edit.Refusal{Why: "provider said no"},
-				})
-				continue
-			}
-			if no := found.Editor.Append("new.tf", []byte("resource \"unifi_wlan\" \"guests\" {\n  name = \"guests\"\n}\n")); no != nil {
-				return out, no
-			}
-			d.Address = "unifi_wlan.guests"
-			out.Decisions = append(out.Decisions, d)
-			out.Records = []merge.Record{}
-		}
-		return out, nil
+	s.api.records["rest/wlanconf"] = []object{
+		{"_id": "w7", "name": "iot"}, {"_id": "w8", "name": "broken"}, {"_id": "w9", "name": "guests"},
 	}
-	rep := run(t, opts)
+	s.world.Reads["w7"] = object{"id": "w7", "name": "iot", "passphrase": "iot-secret"}
+	s.world.Refuse = []string{"w8"}
+	s.world.Variables = map[string]struct {
+		Value     any
+		Sensitive bool
+	}{"wlan_iot_psk": {"iot-secret", true}}
+	rep := run(t, s.options())
 	text := human(rep)
-	if rep.Err != nil || !strings.Contains(s.read("new.tf"), `"guests"`) || !strings.Contains(text, "provider said no") ||
-		!strings.Contains(text, "lab") || !strings.Contains(s.read("main.tf"), "lab2") {
-		t.Errorf("%v\n%s", rep.Err, text)
+	if rep.Err != nil || rep.Exit(false) != 3 {
+		t.Fatalf("%v\n%s", rep.Err, text)
 	}
+	added := s.read("reconciled_new.tf")
+	for _, want := range []string{
+		`to = unifi_wlan.iot`, `to = unifi_wlan.guests`, "passphrase = var.wlan_iot_psk", "hide_ssid = true",
+	} {
+		if !strings.Contains(added, want) {
+			t.Errorf("reconciled_new.tf lacks %q:\n%s\n%s", want, added, text)
+		}
+	}
+	if strings.Contains(added, "w8") || !strings.Contains(s.read("unifi-variables.tf"), `"wlan_iot_psk"`) {
+		t.Errorf("%s\n%s", added, s.read("unifi-variables.tf"))
+	}
+	for _, want := range []string{"cannot import w8", "TF_VAR_wlan_iot_psk", "did not return this secret"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("report lacks %q:\n%s", want, text)
+		}
+	}
+	if !strings.Contains(s.read("ubitofu.base.json"), "unifi_wlan.guests") {
+		t.Errorf("base lacks the new objects:\n%s", s.read("ubitofu.base.json"))
+	}
+
+	// Before the import is applied: nothing to add again, and a UI edit is a UI edit.
+	before := s.snapshot()
+	s.api.records["rest/wlanconf"] = slices.Delete(s.api.records["rest/wlanconf"], 1, 2)
+	if rep := run(t, s.options()); rep.Err != nil || rep.Changed || !maps.Equal(s.snapshot(), before) {
+		t.Fatalf("%v %v\n%s", rep.Err, rep.ChangedPaths, human(rep))
+	}
+	s.world.Reads["w9"] = object{"id": "w9", "name": "visitors", "hide_ssid": true}
+	rep = run(t, s.options())
+	if rep.Err != nil || !strings.Contains(s.read("reconciled_new.tf"), `name      = "visitors"`) {
+		t.Fatalf("%v\n%s\n%s", rep.Err, human(rep), s.read("reconciled_new.tf"))
+	}
+}
+
+func TestImportFileNeverStays(t *testing.T) {
+	const marked = "# ubitofu: temporary, removed when the run ends\nimport {\n  to = unifi_wlan.x\n  id = \"w9\"\n}\n"
+	none := func(t *testing.T, s *site) {
+		t.Helper()
+		for name := range s.snapshot() {
+			if name == "ubitofu-imports.tf" || strings.HasPrefix(name, tempPrefix) {
+				t.Error("left", name)
+			}
+		}
+	}
+	t.Run("finished", func(t *testing.T) {
+		s := lab(t)
+		opts := s.options()
+		opts.DryRun = true
+		if rep := run(t, opts); rep.Err != nil || !slices.Contains(rep.ChangedPaths, "reconciled_new.tf") {
+			t.Fatal(rep.Err, rep.ChangedPaths)
+		}
+		none(t, s)
+	})
+	for _, fail := range []string{"import", "hang-import"} {
+		t.Run(fail, func(t *testing.T) {
+			s := lab(t)
+			s.world.Fail = fail
+			opts := s.options()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if fail == "hang-import" {
+				go func() {
+					for ctx.Err() == nil {
+						if _, err := os.Stat(s.worldTo + ".planning"); err == nil {
+							cancel()
+						}
+						time.Sleep(10 * time.Millisecond)
+					}
+				}()
+			}
+			before := s.snapshot()
+			rep := Reconcile(ctx, opts)
+			if rep.Err == nil || fail == "hang-import" && !errors.Is(rep.Err, context.Canceled) {
+				t.Errorf("err = %v", rep.Err)
+			}
+			none(t, s)
+			if !maps.Equal(s.snapshot(), before) {
+				t.Error("the module changed")
+			}
+			unlocked(t, s.dir)
+		})
+	}
+	t.Run("somebody else's", func(t *testing.T) {
+		s := lab(t)
+		s.put("ubitofu-imports.tf", "# mine\n")
+		before := s.snapshot()
+		rep := Reconcile(t.Context(), s.options())
+		if rep.Err == nil || !strings.Contains(rep.Err.Error(), "did not write this one") || !maps.Equal(s.snapshot(), before) {
+			t.Error(rep.Err)
+		}
+	})
+	t.Run("left by a killed run", func(t *testing.T) {
+		s := lab(t)
+		s.put("ubitofu-imports.tf", marked)
+		if rep := run(t, s.options()); rep.Err != nil {
+			t.Fatal(rep.Err)
+		}
+		none(t, s)
+	})
 }
 
 func TestNoSecretGetsOut(t *testing.T) {
@@ -763,7 +846,7 @@ resource "unifi_wlan" "office" {
 	s.world.Variables = map[string]struct {
 		Value     any
 		Sensitive bool
-	}{"psk": {canary + "-var", true}}
+	}{"psk": {canary + "-var", true}, "wlan_new_psk": {canary + "-read", true}}
 	s.has("unifi_wlan.home", object{"id": "w1", "name": "home", "passphrase": canary + "-var"})
 	s.has("unifi_wlan.office", object{"id": "w2", "name": "office", "passphrase": nil})
 	s.ui("unifi_wlan.home", "passphrase", canary+"-ui")
@@ -774,6 +857,7 @@ resource "unifi_wlan" "office" {
 	s.api.records["rest/wlanconf"] = append(s.api.records["rest/wlanconf"], object{
 		"_id": "w3", "name": "new", "x_passphrase": canary + "-new",
 	})
+	s.world.Reads = map[string]object{"w3": {"id": "w3", "name": "new", "passphrase": canary + "-read"}}
 	var said []string
 	check := func(rep report.Report) {
 		t.Helper()
@@ -786,6 +870,10 @@ resource "unifi_wlan" "office" {
 	rep := run(t, s.options())
 	if rep.Err != nil || rep.Exit(false) != 3 {
 		t.Fatalf("%v\n%s", rep.Err, human(rep))
+	}
+	// The new object's secret went through rendering.
+	if !strings.Contains(s.read("main.tf"), "var.wlan_new_psk") {
+		t.Errorf("%s", s.read("main.tf"))
 	}
 	check(rep)
 	s.api.fail["rest/wlanconf"] = errors.New("refused for canary-api-key")

@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -48,7 +47,6 @@ type Options struct {
 	DryRun      bool
 	AllowDelete []string
 	Wire        coverage.Wire // the provider's fields; nil leaves them unchecked
-	Adopt       Adopter       // nil only reports new objects
 	Warn        func(error)   // failures that do not stop the run
 
 	// Tests inject failures here.
@@ -57,28 +55,6 @@ type Options struct {
 	writeFile   func(path string, data []byte, mode fs.FileMode) (string, error)
 	rename      func(from, to string) error
 }
-
-// Found is what an Adopter is given: the new objects and the editor to add them
-// to, after every other change.
-type Found struct {
-	Runner *tofu.Runner
-	Schema tofu.Schema
-	Editor *edit.Editor
-	New    []merge.Decision
-}
-
-// Adoption is what an Adopter did.
-type Adoption struct {
-	Decisions []merge.Decision // those added, each with its Address
-	Objects   map[string]report.Object
-	Records   []merge.Record // from merge.Adopted
-	Refused   []report.Refused
-	Variables []report.Variable
-}
-
-// Adopter writes new objects into the code. Each of Found.New belongs in
-// Decisions or Refused.
-type Adopter func(context.Context, Found) (Adoption, error)
 
 // Reconcile does one run. A failure is in the report's Err.
 func Reconcile(ctx context.Context, opts Options) report.Report {
@@ -172,43 +148,23 @@ func reconcile(ctx context.Context, opts Options, rep *report.Report) error {
 	for _, r := range refused {
 		held[r.Address] = true
 	}
-	var found []merge.Decision
-	for _, d := range result.Decisions {
-		if d.Kind == merge.Adopt {
-			found = append(found, d)
-		} else {
-			rep.Decisions = append(rep.Decisions, d)
-		}
-	}
-	var adoption Adoption
-	switch {
-	case opts.Adopt == nil:
-		for i := range found {
-			found[i].Kind = merge.Info
-		}
-		adoption.Decisions = found
-	case len(found) > 0:
-		adoption, err = opts.Adopt(ctx, Found{Runner: runner, Schema: schema, Editor: editor, New: found})
-		if err != nil {
-			return err
-		}
-	}
-	rep.Decisions = append(rep.Decisions, adoption.Decisions...)
-	rep.Refused = append(rep.Refused, adoption.Refused...)
-	rep.Variables = adoption.Variables
-	maps.Copy(rep.Objects, adoption.Objects)
-
-	// Entries of removed resources go, then what holds after the edits is noted.
 	removed := map[string]bool{}
 	for _, d := range result.Decisions {
 		if d.Kind == merge.Delete && !held[d.Address] {
 			removed[d.Address] = true
 		}
 	}
+	// New objects go in last, when it is known which resources are left.
+	added, err := code.adopt(ctx, runner, editor, plan, inv, removed, result.Decisions, rep)
+	if err != nil {
+		return err
+	}
+
+	// Entries of removed resources go, then what holds after the edits is noted.
 	merge.Prune(captures, slices.DeleteFunc(slices.Clone(input.Objects), func(o merge.Object) bool {
 		return removed[o.Address]
 	}))
-	for _, r := range slices.Concat(result.Records, adoption.Records) {
+	for _, r := range slices.Concat(result.Records, added) {
 		if !r.NeedsEdit || !held[r.Address] {
 			captures.Record(r.Address, r.Path, r.State, r.Live)
 		}
