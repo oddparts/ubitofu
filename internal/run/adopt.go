@@ -22,7 +22,7 @@ import (
 // adopt has the provider read the new objects, appends their blocks to the
 // editor and puts what happened in the report. It returns what to record.
 func (c *code) adopt(ctx context.Context, runner *tofu.Runner, editor *edit.Editor, plan tofu.Plan,
-	inv controller.Inventory, removed map[string]bool, decisions []merge.Decision, rep *report.Report,
+	inv controller.Inventory, decisions []merge.Decision, rep *report.Report,
 ) ([]merge.Record, error) {
 	found := map[[2]string]merge.Decision{}
 	var order [][2]string
@@ -71,8 +71,9 @@ func (c *code) adopt(ctx context.Context, runner *tofu.Runner, editor *edit.Edit
 			in.Objects = append(in.Objects, render.Object{Type: k[0], ImportID: k[1], Name: names[k], Read: read.Values})
 		}
 	}
+	// An object deleted in UniFi has no live id, so nothing new refers to it.
 	for _, change := range plan.Changes {
-		if id := text(change.Live, "id"); id != "" && !removed[change.Address] {
+		if id := text(change.Live, "id"); id != "" {
 			in.Known = append(in.Known, render.Known{Address: change.Address, ID: id})
 		}
 	}

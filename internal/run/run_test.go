@@ -782,6 +782,32 @@ func TestNewObjects(t *testing.T) {
 	}
 }
 
+func TestNoReferenceToADeletedObject(t *testing.T) {
+	const id = "0123456789abcdef01234567"
+	for name, deleted := range map[string]bool{"kept": false, "deleted": true} {
+		t.Run(name, func(t *testing.T) {
+			s := lab(t)
+			s.has("unifi_firewall_group.old", object{"id": id, "name": "old"})
+			if deleted {
+				s.gone("unifi_firewall_group.old")
+			}
+			s.world.Reads["w9"]["network_id"] = id
+			rep := run(t, s.options())
+			added := s.read("reconciled_new.tf")
+			if rep.Err != nil || (s.read("old.tf") == "") != deleted {
+				t.Fatalf("%v\n%s", rep.Err, human(rep))
+			}
+			want := "unifi_firewall_group.old.id"
+			if deleted {
+				want = `"` + id + `"`
+			}
+			if !strings.Contains(added, want) {
+				t.Errorf("want network_id = %s:\n%s", want, added)
+			}
+		})
+	}
+}
+
 func TestImportFileNeverStays(t *testing.T) {
 	const marked = "# ubitofu: temporary, removed when the run ends\nimport {\n  to = unifi_wlan.x\n  id = \"w9\"\n}\n"
 	none := func(t *testing.T, s *site) {

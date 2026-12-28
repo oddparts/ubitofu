@@ -155,8 +155,7 @@ func reconcile(ctx context.Context, opts Options, rep *report.Report) error {
 			removed[d.Address] = true
 		}
 	}
-	// New objects go in last, when it is known which resources are left.
-	added, err := code.adopt(ctx, runner, editor, plan, inv, removed, result.Decisions, rep)
+	added, err := code.adopt(ctx, runner, editor, plan, inv, result.Decisions, rep)
 	if err != nil {
 		return err
 	}
