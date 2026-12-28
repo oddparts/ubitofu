@@ -6,6 +6,7 @@ Every case runs a real child process over real pipes: the deadlock, the
 signal handling and the "no terminal event" path only exist there, and a
 mocked stream would prove none of them.
 """
+import subprocess
 import sys
 from pathlib import Path
 
@@ -287,6 +288,19 @@ def test_an_unknown_failure_code_is_still_a_failure(herder):
         herder("failed-unknown-code").wait_ready(timeout_s=30)
     assert "brand_new_failure" in str(exc.value)
     assert "does not match" not in str(exc.value)
+
+
+def test_a_child_that_exits_before_reading_the_request_is_reported(herder, monkeypatch):
+    popen = subprocess.Popen
+
+    def exited(*args, **kwargs):
+        proc = popen(*args, **kwargs)
+        proc.wait(timeout=30)
+        return proc
+
+    monkeypatch.setattr(subprocess, "Popen", exited)
+    with pytest.raises(HerderError, match="network_not_found"):
+        herder("failed-early").wait_ready(timeout_s=30)
 
 
 def test_a_known_code_in_the_wrong_phase_breaks_the_schema(herder):

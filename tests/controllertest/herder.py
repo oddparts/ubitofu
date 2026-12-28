@@ -219,13 +219,12 @@ class Herder:
         self._spawn(self._drain_stderr)
         assert self._proc.stdin is not None
         try:
-            self._proc.stdin.write(json.dumps(self._request))
-        except BrokenPipeError:  # the child died before reading; wait_ready reports why
-            pass
-        finally:
             # The request is exactly one document and ends at EOF. An open
             # stdin means the herder is still waiting for the rest of it.
-            self._proc.stdin.close()
+            with self._proc.stdin as stdin:
+                stdin.write(json.dumps(self._request))
+        except BrokenPipeError:  # the child died before reading; wait_ready reports why
+            pass
 
     def wait_started(self, timeout_s: float) -> str:
         """Block until `started` and return the run id.
