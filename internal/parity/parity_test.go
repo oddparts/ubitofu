@@ -12,7 +12,6 @@ package parity
 import (
 	"bytes"
 	"cmp"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,6 +27,7 @@ import (
 	"strings"
 	"testing"
 
+	"oddparts.dev/ubitofu/internal/client"
 	"oddparts.dev/ubitofu/internal/config"
 	"oddparts.dev/ubitofu/internal/run"
 )
@@ -193,6 +193,11 @@ func newSandbox(t *testing.T, rec recording) *sandbox {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(r.URL.Path, "/proxy/network/")
 		path = strings.TrimPrefix(path, "api/s/"+rec.Site+"/")
+		// The SDK asks the controller's version on connecting; Python does not.
+		if path == "status" && r.Method == http.MethodGet {
+			_, _ = io.WriteString(w, `{"meta":{"rc":"ok","server_version":"10.0.0"}}`)
+			return
+		}
 		records, ok := collections[strings.Replace(path, "/site/"+rec.Site+"/", "/site/{site}/", 1)]
 		if !ok || r.Method != http.MethodGet {
 			s.unrecorded = append(s.unrecorded, r.Method+" "+r.URL.Path)
@@ -302,38 +307,6 @@ func (p pythonCLI) run(t *testing.T, rec recording) outcome {
 	return s.finish(t, "python", code, data)
 }
 
-// doer stands in for the controller client the Go binary does not have yet.
-// Once cmd/ubitofu's connect returns a client, call that here instead.
-type doer struct{ base string }
-
-var errNotFound = errors.New("not found")
-
-func (d doer) Do(ctx context.Context, method, path string, _, out any) error {
-	req, err := http.NewRequestWithContext(ctx, method, d.base+"/proxy/network/"+path, nil)
-	if err != nil {
-		return err
-	}
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = res.Body.Close() }()
-	switch res.StatusCode {
-	case http.StatusOK:
-	case http.StatusNotFound:
-		return errNotFound
-	default:
-		return errors.New(res.Status)
-	}
-	data, err := io.ReadAll(res.Body)
-	raw, ok := out.(*json.RawMessage)
-	if !ok {
-		return fmt.Errorf("unexpected %T", out)
-	}
-	*raw = data
-	return err
-}
-
 func runGo(t *testing.T, rec recording) outcome {
 	t.Helper()
 	s := newSandbox(t, rec)
@@ -341,10 +314,13 @@ func runGo(t *testing.T, rec recording) outcome {
 	if err != nil {
 		t.Fatal(err)
 	}
+	api, notFound, err := client.New(t.Context(), &cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
 	rep := run.Reconcile(t.Context(), run.Options{
-		Config: cfg, Controller: doer{cfg.ControllerURL}, TofuBinary: s.tofu,
-		NotFound: func(err error) bool { return errors.Is(err, errNotFound) },
-		Warn:     func(err error) { t.Log("go warns:", err) },
+		Config: cfg, Controller: api, NotFound: notFound, TofuBinary: s.tofu,
+		Warn: func(err error) { t.Log("go warns:", err) },
 	})
 	if rep.Err != nil {
 		t.Fatalf("go: %v (%v)", rep.Err, s.unrecorded)
