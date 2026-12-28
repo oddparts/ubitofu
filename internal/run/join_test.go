@@ -73,7 +73,7 @@ func TestUnknownTypeIsNotListed(t *testing.T) {
 	}
 }
 
-func TestWhatOnlyTheProviderSetsIsNotCaptured(t *testing.T) {
+func TestWhatOnlyTheProviderSetsIsDropped(t *testing.T) {
 	block := &tfjson.SchemaBlock{
 		Attributes: map[string]*tfjson.SchemaAttribute{
 			"state": {AttributeType: cty.String, Computed: true},
@@ -88,11 +88,14 @@ func TestWhatOnlyTheProviderSetsIsNotCaptured(t *testing.T) {
 		Decisions: []merge.Decision{
 			{Kind: merge.Capture, Address: "unifi_x.a", Path: "state"},
 			{Kind: merge.Capture, Address: "unifi_x.a", Path: "tags"},
+			{Kind: merge.Info, Address: "unifi_x.a", Path: "state"},
+			{Kind: merge.Attention, Address: "unifi_x.a", Path: "state"},
 		},
 		Records: []merge.Record{{Address: "unifi_x.a", Path: "state"}, {Address: "unifi_x.a", Path: "tags"}},
 	}
-	c.dropUnwritable(&result)
-	if result.Decisions[0].Kind != merge.Info || result.Decisions[1].Kind != merge.Capture || len(result.Records) != 1 {
+	c.dropProviderOnly(&result)
+	if len(result.Decisions) != 2 || result.Decisions[0].Path != "tags" || result.Decisions[1].Kind != merge.Attention ||
+		len(result.Records) != 1 {
 		t.Errorf("%+v", result)
 	}
 	if _, set := schemaAt(block, c.steps["unifi_x.a"]["tags"]); !set {

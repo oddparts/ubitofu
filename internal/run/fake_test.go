@@ -59,7 +59,8 @@ const schemaJSON = `{"format_version":"1.0","provider_schemas":{"example/unifi":
  "hide_ssid":{"type":"bool","optional":true}}}},
 "unifi_device":{"version":0,"block":{"attributes":{
  "id":{"type":"string","computed":true},"mac":{"type":"string","required":true},
- "name":{"type":"string","optional":true,"computed":true},"uptime":{"type":"number","computed":true}},
+ "name":{"type":"string","optional":true,"computed":true},"uptime":{"type":"number","computed":true},
+ "stats":{"computed":true,"nested_type":{"nesting_mode":"single","attributes":{"rx":{"type":"number","computed":true}}}}},
  "block_types":{"port_override":{"nesting_mode":"set","block":{"attributes":{
   "index":{"type":"number","required":true},"name":{"type":"string","optional":true},
   "poe_mode":{"type":"string","optional":true,"computed":true},"state":{"type":"string","computed":true}}}}}}},

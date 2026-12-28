@@ -140,7 +140,7 @@ func reconcile(ctx context.Context, opts Options, rep *report.Report) error {
 	input.Objects, input.Unmanaged = objects(code, plan, inv, opts.Config.Site)
 	rep.Objects = code.describe(plan)
 	result := merge.Decide(input)
-	code.dropUnwritable(&result)
+	code.dropProviderOnly(&result)
 
 	editor, refused := code.edit(result.Decisions)
 	rep.Refused = refused

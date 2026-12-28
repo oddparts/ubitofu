@@ -372,22 +372,17 @@ func schemaAt(block *tfjson.SchemaBlock, path []edit.Step) (computed, set bool) 
 	return computed, set
 }
 
-// dropUnwritable turns captures of what only the provider sets into information:
-// writing one would make code that tofu rejects.
-func (c *code) dropUnwritable(result *merge.Result) {
-	dropped := map[[2]string]bool{}
-	for i, d := range result.Decisions {
-		if d.Kind != merge.Capture {
-			continue
-		}
-		if computed, _ := schemaAt(c.schema[c.changes[d.Address].Type], c.steps[d.Address][d.Path]); computed {
-			result.Decisions[i].Kind, result.Decisions[i].Reason = merge.Info, merge.Unmanaged
-			dropped[[2]string{d.Address, d.Path}] = true
-		}
+// dropProviderOnly forgets what only the provider sets, such as statistics: it
+// is not a setting a person changed, and code that wrote it would be rejected.
+func (c *code) dropProviderOnly(result *merge.Result) {
+	only := func(address, path string) bool {
+		computed, _ := schemaAt(c.schema[c.changes[address].Type], c.steps[address][path])
+		return computed
 	}
-	result.Records = slices.DeleteFunc(result.Records, func(r merge.Record) bool {
-		return dropped[[2]string{r.Address, r.Path}]
+	result.Decisions = slices.DeleteFunc(result.Decisions, func(d merge.Decision) bool {
+		return (d.Kind == merge.Info || d.Kind == merge.Capture) && only(d.Address, d.Path)
 	})
+	result.Records = slices.DeleteFunc(result.Records, func(r merge.Record) bool { return only(r.Address, r.Path) })
 }
 
 // edit makes every capture and deletion. An object with a refused change gets

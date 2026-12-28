@@ -950,3 +950,38 @@ func TestDeviceIsNeverCreated(t *testing.T) {
 		t.Errorf("%v\n%s", rep.Err, human(rep))
 	}
 }
+
+// Statistics move on every read. Only the setting a person changed appears.
+func TestDeviceStatisticsAreNotChanges(t *testing.T) {
+	const main = "resource \"unifi_device\" \"sw\" {\n  mac = \"aa:bb:cc:00:00:01\"\n\n" +
+		"  port_override {\n    index = 1\n    name  = \"uplink\"\n  }\n}\n"
+	s := newSite(t, map[string]string{"main.tf": main})
+	stats := func(uptime int, state string) object {
+		return object{
+			"id": "d1", "mac": "aa:bb:cc:00:00:01", "name": "switch", "uptime": uptime, "stats": object{"rx": uptime},
+			"port_override": []any{object{"index": 1, "name": "uplink", "poe_mode": "auto", "state": state}},
+		}
+	}
+	s.has("unifi_device.sw", stats(1, "up"))
+	now := stats(2, "down")
+	now["port_override"] = []any{object{"index": 1, "name": "trunk", "poe_mode": "auto", "state": "down"}}
+	now["name"] = "renamed" // optional and computed, and left out of the code
+	s.world.Live["unifi_device.sw"] = now
+	for n, uptime := range []int{2, 3} {
+		s.world.Live["unifi_device.sw"]["uptime"] = uptime
+		rep := run(t, s.options())
+		text := human(rep)
+		if rep.Err != nil || rep.Exit(false) != 0 || !strings.Contains(s.read("main.tf"), `"trunk"`) {
+			t.Fatalf("%v\n%s", rep.Err, text)
+		}
+		for _, unwanted := range []string{"uptime", "stats", "state"} {
+			if strings.Contains(text, unwanted) || strings.Contains(s.read("ubitofu.base.json"), unwanted) {
+				t.Errorf("run %d mentions %s:\n%s\n%s", n+1, unwanted, text, s.read("ubitofu.base.json"))
+			}
+		}
+		// What a person changed is still there.
+		if !strings.Contains(text, `UniFi has: "renamed"`) || n == 0 && !strings.Contains(text, "port_override[index=1].name") {
+			t.Errorf("run %d lacks a real change:\n%s", n+1, text)
+		}
+	}
+}
