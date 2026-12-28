@@ -37,9 +37,10 @@ type Read struct {
 }
 
 // ReadImports has the provider read objects that no code declares, writing no
-// state. The result is by address.
+// state. The result is by address. Call it after a plan that succeeded.
 func (r *Runner) ReadImports(ctx context.Context, schema Schema, imports []Import) (map[string]Read, error) {
 	out := map[string]Read{}
+	refused := 0
 	pending := [][]Import{imports}
 	for len(pending) > 0 {
 		group := pending[len(pending)-1]
@@ -59,6 +60,7 @@ func (r *Runner) ReadImports(ctx context.Context, schema Schema, imports []Impor
 				pending = append(pending, group[half:], group[:half])
 			} else {
 				out[group[0].Address] = Read{Refused: err.Error()}
+				refused++
 			}
 			continue
 		}
@@ -74,6 +76,13 @@ func (r *Runner) ReadImports(ctx context.Context, schema Schema, imports []Impor
 			} else {
 				out[i.Address] = Read{Refused: "the plan did not read it"}
 			}
+		}
+	}
+	// Nothing imported: if the plain plan now fails too, the imports were not
+	// what was wrong.
+	if refused > 0 && refused == len(imports) {
+		if _, err := r.Plan(ctx, schema); err != nil {
+			return nil, err
 		}
 	}
 	return out, nil

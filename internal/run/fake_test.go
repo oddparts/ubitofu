@@ -44,7 +44,8 @@ type world struct {
 		Value     any
 		Sensitive bool
 	}
-	// The tofu command that fails; "hang" and "hang-import" are plans that wait.
+	// The tofu command that fails; "hang" and "hang-import" are plans that wait,
+	// and "dies-at-import" fails every plan from the first import on.
 	Fail string
 }
 
@@ -110,6 +111,17 @@ func (w world) planTo(path string, args []string) int {
 	if w.Fail == "hang" || w.Fail == "hang-import" && imports {
 		_ = os.WriteFile(path+".planning", nil, 0o600)
 		time.Sleep(time.Minute)
+	}
+	kind := "plan"
+	if imports {
+		kind = "import"
+	}
+	ran, _ := os.ReadFile(path + ".plans")
+	ran = append(ran, kind+"\n"...)
+	_ = os.WriteFile(path+".plans", ran, 0o600)
+	if w.Fail == "dies-at-import" && strings.Contains(string(ran), "import") {
+		fmt.Fprintln(os.Stderr, "Error: the controller is gone")
+		return 1
 	}
 	if w.Fail == "import" && imports {
 		fmt.Fprintln(os.Stderr, "Error: import broke")

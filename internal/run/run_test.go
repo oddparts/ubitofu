@@ -985,3 +985,34 @@ func TestDeviceStatisticsAreNotChanges(t *testing.T) {
 		}
 	}
 }
+
+func TestEveryImportRefused(t *testing.T) {
+	// A controller that fails during the import plan refuses nothing.
+	t.Run("controller fails", func(t *testing.T) {
+		s := lab(t)
+		s.world.Fail = "dies-at-import"
+		before := s.snapshot()
+		rep := run(t, s.options())
+		if rep.Err == nil || !strings.Contains(rep.Err.Error(), "the controller is gone") || len(rep.Refused) != 1 {
+			t.Errorf("%v\n%s", rep.Err, human(rep))
+		}
+		if !maps.Equal(s.snapshot(), before) {
+			t.Error("wrote the other edits")
+		}
+	})
+	t.Run("the provider refuses them", func(t *testing.T) {
+		s := lab(t)
+		s.api.records["rest/wlanconf"] = []object{{"_id": "w8", "name": "a"}, {"_id": "w9", "name": "b"}}
+		s.world.Refuse = []string{"w8", "w9"}
+		rep := run(t, s.options())
+		text := human(rep)
+		if rep.Err != nil || !strings.Contains(text, "cannot import w8") || !strings.Contains(text, "cannot import w9") ||
+			!strings.Contains(s.read("main.tf"), "lab2") {
+			t.Errorf("%v\n%s", rep.Err, text)
+		}
+		ran, err := os.ReadFile(s.worldTo + ".plans")
+		if err != nil || !strings.HasSuffix(string(ran), "import\nplan\n") {
+			t.Errorf("the plain plan was not run again: %v %q", err, ran)
+		}
+	})
+}
