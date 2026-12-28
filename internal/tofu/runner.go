@@ -39,8 +39,8 @@ type Runner struct {
 	secrets []string // seen in plans, cut from later errors
 }
 
-// Open locks dir against a second ubitofu and removes the plan files a killed
-// run left. Call it before reading any .tf file; nothing else needs a lock.
+// Open locks dir against a second ubitofu and removes the plan and import files
+// a killed run left. Call it before reading any .tf file; nothing else needs a lock.
 func Open(dir string) (*Runner, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
@@ -63,7 +63,7 @@ func Open(dir string) (*Runner, error) {
 		}
 		return nil, fmt.Errorf("lock %s: %w", lock.Name(), err)
 	}
-	if err := sweep(root); err != nil {
+	if err := errors.Join(sweep(root), removeImportFile(abs)); err != nil {
 		_ = r.Close()
 		return nil, err
 	}
@@ -99,6 +99,11 @@ func (r *Runner) Schema(ctx context.Context) (Schema, error) {
 
 // Plan refreshes, plans into a private file that is removed again, and decodes it.
 func (r *Runner) Plan(ctx context.Context, schema Schema) (Plan, error) {
+	return r.plan(ctx, schema, func(string) []string { return nil })
+}
+
+// plan runs Plan with more arguments, which may name files in its directory.
+func (r *Runner) plan(ctx context.Context, schema Schema, more func(dir string) []string) (Plan, error) {
 	dir, err := os.MkdirTemp(filepath.Join(r.dir, ".ubitofu"), "plan-")
 	if err != nil {
 		return Plan{}, err
@@ -106,7 +111,8 @@ func (r *Runner) Plan(ctx context.Context, schema Schema) (Plan, error) {
 	defer func() { _ = os.RemoveAll(dir) }()
 	file := filepath.Join(dir, "plan")
 	// The flag outranks a -refresh=false in TF_CLI_ARGS_plan.
-	if _, err := r.run(ctx, "plan", "-input=false", "-refresh=true", "-out="+file); err != nil {
+	args := append([]string{"plan", "-input=false", "-refresh=true"}, more(dir)...)
+	if _, err := r.run(ctx, append(args, "-out="+file)...); err != nil {
 		return Plan{}, err
 	}
 	out, err := r.run(ctx, "show", "-json", file)
