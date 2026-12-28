@@ -182,6 +182,10 @@ func (c *Config) validate(lookupEnv func(string) (string, bool)) error {
 	if c.ControllerURL == "" {
 		return errors.New("controller_url is required")
 	}
+	// Any "@": a password holding "/" or a URL without a scheme parses as no user.
+	if strings.Contains(c.ControllerURL, "@") {
+		return errors.New("controller_url must not contain a user name or password")
+	}
 	if c.Site == "" {
 		return errors.New("site is required")
 	}

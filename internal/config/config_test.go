@@ -107,6 +107,8 @@ func TestLoadErrors(t *testing.T) {
 		{"duplicate", "site = \"a\"\nsite = \"b\"\n", ":2: Attribute redefined"},
 		{"syntax", "site = \n", "ubitofu.toml:"},
 		{"no url", "site = \"default\"\n", "controller_url is required"},
+		{"userinfo", "controller_url = \"https://admin:" + canary + "@c\"\nsite = \"x\"\n", "must not contain a user name"},
+		{"userinfo without a scheme", "controller_url = \"admin:" + canary + "@c\"\nsite = \"x\"\n", "must not contain a user name"},
 		{"no site", "controller_url = \"https://c\"\n", "site is required"},
 		{"dialect", base + "dialect = \"" + canary + "\"\n", `dialect must be "unifi-os" or "classic"`},
 		{"no source", base, `api_key_source must be "env" or "op"`},
