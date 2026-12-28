@@ -902,3 +902,51 @@ resource "unifi_wlan" "office" {
 		}
 	}
 }
+
+// A setting only the code can unset is captured when UniFi sets it, or the next
+// apply would undo the change.
+func TestSettingTheCodeLeavesOut(t *testing.T) {
+	s := newSite(t, map[string]string{"main.tf": groups})
+	s.has("unifi_firewall_group.lab", object{"id": "g1", "name": "lab", "members": []any{"10.0.0.1"}, "note": nil})
+	s.has("unifi_firewall_group.dmz", object{"id": "g2", "name": "dmz"})
+	s.ui("unifi_firewall_group.lab", "note", "rack 3")
+	if rep := run(t, s.options()); rep.Err != nil || !strings.Contains(s.read("main.tf"), `note    = "rack 3"`) {
+		t.Errorf("%v\n%s\n%s", rep.Err, human(rep), s.read("main.tf"))
+	}
+}
+
+func TestRefusedDeletionLeavesTheOtherEdits(t *testing.T) {
+	main := groups + "\nresource \"unifi_wlan\" \"w\" {\n  name       = \"w\"\n  network_id = unifi_firewall_group.lab.id\n}\n"
+	s := newSite(t, map[string]string{"main.tf": main})
+	s.has("unifi_firewall_group.lab", object{"id": "g1", "name": "lab", "members": []any{"10.0.0.1"}})
+	s.has("unifi_firewall_group.dmz", object{"id": "g2", "name": "dmz"})
+	s.has("unifi_wlan.w", object{"id": "w1", "name": "w", "network_id": "g1"})
+	s.gone("unifi_firewall_group.lab")
+	s.ui("unifi_wlan.w", "name", "w2")
+	rep := run(t, s.options())
+	got := s.read("main.tf")
+	if rep.Err != nil || rep.Exit(false) != 3 || !strings.Contains(got, `"unifi_firewall_group" "lab"`) ||
+		!strings.Contains(got, `"w2"`) || !strings.Contains(human(rep), "is still used at main.tf:") {
+		t.Errorf("%v\n%s\n%s", rep.Err, human(rep), got)
+	}
+}
+
+// Entries of resources the module no longer has would never be applied.
+func TestStaleBaseEntriesGo(t *testing.T) {
+	s := newSite(t, map[string]string{"main.tf": groups, "ubitofu.base.json": `{"version":1,"entries":[
+{"address":"unifi_firewall_group.removed","path":"name","was":null,"captured":"x"}]}`})
+	s.has("unifi_firewall_group.lab", object{"id": "g1", "name": "lab", "members": []any{"10.0.0.1"}})
+	s.has("unifi_firewall_group.dmz", object{"id": "g2", "name": "dmz"})
+	rep := run(t, s.options())
+	if rep.Err != nil || !rep.Changed || strings.Contains(s.read("ubitofu.base.json"), "removed") {
+		t.Errorf("%v\n%s", rep.Err, s.read("ubitofu.base.json"))
+	}
+}
+
+func TestDeviceIsNeverCreated(t *testing.T) {
+	s := newSite(t, map[string]string{"main.tf": "resource \"unifi_device\" \"sw\" {\n  mac = \"aa:bb:cc:00:00:01\"\n}\n"})
+	rep := run(t, s.options())
+	if rep.Err != nil || !strings.Contains(human(rep), "cannot be created") {
+		t.Errorf("%v\n%s", rep.Err, human(rep))
+	}
+}

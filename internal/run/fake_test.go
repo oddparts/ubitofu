@@ -170,6 +170,11 @@ func (w world) plan(generates bool) (object, error) {
 		}
 		trees[typ][name] = asCty(v)
 	}
+	// A resource deleted in UniFi would be unknown to a real plan; its old
+	// values do here.
+	for address, v := range w.State {
+		add(address, v)
+	}
 	for address, v := range w.Live {
 		add(address, v)
 	}
