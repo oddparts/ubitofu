@@ -312,9 +312,19 @@ func TestDeletionBrakeAndAllowDelete(t *testing.T) {
 	if rep.Err != nil || rep.Exit(false) != 3 || s.read("old.tf") != before["old.tf"] {
 		t.Fatalf("%v\n%s", rep.Err, human(rep))
 	}
-	opts.AllowDelete = []string{"unifi_firewall_group.old"}
-	if rep = run(t, opts); rep.Err != nil || s.read("old.tf") != "" {
+	opts.AllowDelete = []string{"unifi_firewall_group.odl"}
+	if rep = run(t, opts); rep.Err != nil || rep.Exit(false) != 3 {
 		t.Fatalf("%v\n%s", rep.Err, human(rep))
+	}
+	const want = "--allow-delete unifi_firewall_group.odl: no deletion in UniFi is waiting for that address"
+	if !slices.Equal(s.warnings, []string{want}) {
+		t.Errorf("warnings %q", s.warnings)
+	}
+	s.warnings = nil
+	opts = s.options()
+	opts.AllowDelete = []string{"unifi_firewall_group.old"}
+	if rep = run(t, opts); rep.Err != nil || rep.Exit(false) != 0 || s.read("old.tf") != "" || len(s.warnings) != 0 {
+		t.Fatalf("%v %q\n%s", rep.Err, s.warnings, human(rep))
 	}
 }
 

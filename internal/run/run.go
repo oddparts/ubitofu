@@ -141,6 +141,7 @@ func reconcile(ctx context.Context, opts Options, rep *report.Report) error {
 	rep.Objects = code.describe(plan)
 	result := merge.Decide(input)
 	code.dropProviderOnly(&result)
+	warnUnused(opts, result.Decisions)
 
 	editor, refused := code.edit(result.Decisions)
 	rep.Refused = refused
@@ -191,6 +192,18 @@ func reconcile(ctx context.Context, opts Options, rep *report.Report) error {
 		changed(rep, written)
 	}
 	return err
+}
+
+// warnUnused names each --allow-delete that releases nothing, such as a typo.
+func warnUnused(opts Options, decisions []merge.Decision) {
+	for _, address := range opts.AllowDelete {
+		waiting := slices.ContainsFunc(decisions, func(d merge.Decision) bool {
+			return d.Address == address && (d.Kind == merge.Delete || d.Reason == merge.DeletionLimit)
+		})
+		if !waiting && opts.Warn != nil {
+			opts.Warn(fmt.Errorf("--allow-delete %s: no deletion in UniFi is waiting for that address", address))
+		}
+	}
 }
 
 // changed says in the report which files differ.
