@@ -127,6 +127,11 @@ jobs:
           CGO_ENABLED: "1"
           UBITOFU_PYTHON: ${{ github.workspace }}/.venv/bin/python
           UBITOFU_PARITY_REQUIRED: "1"
+      # All four release targets, so a broken cross-build shows before a tag.
+      - name: Cross-build the release binaries
+        run: |
+          .venv/bin/python ci/go_release.py v1.0.0 "$RUNNER_TEMP/dist"
+          test "$("$RUNNER_TEMP/dist/ubitofu_1.0.0_linux_amd64" --version)" = "ubitofu v1.0.0"
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.15.0
