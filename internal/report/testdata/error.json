@@ -1,0 +1,17 @@
+{
+ "schema": "dev.ubitofu.receipt",
+ "version": 2,
+ "outcome": {
+  "command": "reconcile",
+  "changed": false,
+  "blocked": false,
+  "summary": "The run failed.",
+  "items": [],
+  "payload": {
+   "changed_paths": []
+  }
+ },
+ "not_covered": [],
+ "coverage_changed": false,
+ "error": "GET rest/wlanconf: 503"
+}

@@ -1,0 +1,65 @@
+9 items need you; 4 changes written to the code.
+
+Needs you (9):
+  unifi_network with id "65bb"
+    A new object in UniFi may be a managed one under a new id, so it was not added.
+      To do: See the items for the missing objects of this type.
+  unifi_wlan with id "65cc"
+    the provider could not read it.
+      To do: It was not added. Fix what the message says, or write its resource block by hand, then run again.
+  unifi_device.sw
+    port_override[index=3].name: The code and UniFi were both changed, to different values.
+      Code had: "a". UniFi has: "b".
+      To do: Copy UniFi's value into the code, or set UniFi to the code's value, then run again.
+  unifi_dns_record.used (dns.tf:2)
+    not deleted: still used.
+      To do: Fix what the message says, then run again. If it should not be deleted, recreate it in UniFi.
+  unifi_network.guest "Guest" (reconciled_new.tf:1)
+    secret: The new object needs a secret, which the code reads from var.network_guest_secret.
+      To do: Set TF_VAR_network_guest_secret to the secret before you run tofu plan or apply.
+  unifi_port_profile.p (p.tf:7)
+    name: not changed: the value is computed by an expression. Set it to "q" by hand, or change it back in UniFi.
+      Code had: "p". UniFi has: "q".
+      To do: Make the code match UniFi by hand, or change it back in UniFi, then run again.
+  unifi_setting.site
+    Deleted in UniFi. ubitofu never removes this kind of object from the code by itself.
+      To do: If that is right, remove its block and any import block from the code. If not, recreate it in UniFi.
+  unifi_wlan.gone
+    not deleted: 5 objects were deleted in UniFi, which is at or over the limit of 5. If that is right, rerun with --allow-delete unifi_wlan.gone.
+      To do: If the deletion is wrong, recreate the object in UniFi.
+  unifi_wlan.home
+    radius_secret: This secret differs in UniFi. ubitofu never writes secrets into code.
+      To do: Put UniFi's secret where the code reads it (for a variable, TF_VAR_ and its name), or set UniFi back.
+
+Written to the code (4):
+  unifi_firewall_group.old
+    Deleted in UniFi. Removed from the code.
+  unifi_network.guest (new, id "65aa") "Guest" (reconciled_new.tf:1)
+    New in UniFi. Added to the code.
+  unifi_network.lan "LAN" (main.tf:4)
+    dhcp.start: Changed in UniFi. Removed from the code.
+      Code had: "10.0.0.2". UniFi has: not set.
+    name: Changed in UniFi. Written to the code.
+      Code had: "lan". UniFi has: "<office>".
+
+For your information (4):
+  unifi_device.sw
+    tags["a.b"]: Changed in UniFi, but not written: this object has another item that needs you first.
+      Code had: "x". UniFi has: "y".
+  unifi_network.new
+    In the code but not in UniFi yet. The next tofu apply creates it.
+  unifi_port_profile.p
+    poe: Changed in UniFi, but not written: this object has another item that needs you first.
+      Code had: "off". UniFi has: "on".
+  unifi_wlan.home
+    passphrase: UniFi did not return this secret, so it was not checked.
+
+Files changed:
+  main.tf
+  ubitofu.base.json
+Review and commit them before the next tofu apply.
+
+Not covered: 1 not checked, 2 gaps, 0 not served, 0 accepted. COVERAGE.md lists them.
+  not checked: endpoint rest/channelplan: channel plans were not read
+
+COVERAGE.md was updated.

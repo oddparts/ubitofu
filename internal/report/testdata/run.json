@@ -1,0 +1,241 @@
+{
+ "schema": "dev.ubitofu.receipt",
+ "version": 2,
+ "outcome": {
+  "command": "reconcile",
+  "changed": true,
+  "blocked": true,
+  "summary": "9 items need you; 4 changes written to the code.",
+  "items": [
+   {
+    "severity": "blocking",
+    "reason_code": "controller_id_changed",
+    "address": null,
+    "type": "unifi_network",
+    "import_id": "65bb",
+    "attribute_paths": [],
+    "message": "A new object in UniFi may be a managed one under a new id, so it was not added.",
+    "next": "See the items for the missing objects of this type."
+   },
+   {
+    "severity": "blocking",
+    "reason_code": "import_refused",
+    "address": null,
+    "type": "unifi_wlan",
+    "import_id": "65cc",
+    "attribute_paths": [],
+    "message": "the provider could not read it.",
+    "next": "It was not added. Fix what the message says, or write its resource block by hand, then run again."
+   },
+   {
+    "severity": "blocking",
+    "reason_code": "concurrent_value_conflict",
+    "address": "unifi_device.sw",
+    "attribute_paths": [
+     [
+      "port_override",
+      "index=3",
+      "name"
+     ]
+    ],
+    "old": "a",
+    "new": "b",
+    "message": "The code and UniFi were both changed, to different values.",
+    "next": "Copy UniFi's value into the code, or set UniFi to the code's value, then run again."
+   },
+   {
+    "severity": "info",
+    "reason_code": "held_for_object",
+    "address": "unifi_device.sw",
+    "attribute_paths": [
+     [
+      "tags",
+      "a.b"
+     ]
+    ],
+    "old": "x",
+    "new": "y",
+    "message": "Changed in UniFi, but not written: this object has another item that needs you first."
+   },
+   {
+    "severity": "blocking",
+    "reason_code": "edit_refused",
+    "address": "unifi_dns_record.used",
+    "attribute_paths": [],
+    "file": "dns.tf",
+    "line": 2,
+    "message": "not deleted: still used.",
+    "next": "Fix what the message says, then run again. If it should not be deleted, recreate it in UniFi."
+   },
+   {
+    "severity": "info",
+    "reason_code": "controller_resource_deleted",
+    "address": "unifi_firewall_group.old",
+    "attribute_paths": [],
+    "message": "Deleted in UniFi. Removed from the code."
+   },
+   {
+    "severity": "blocking",
+    "reason_code": "secret_variable_needed",
+    "address": "unifi_network.guest",
+    "name": "Guest",
+    "attribute_paths": [
+     [
+      "secret"
+     ]
+    ],
+    "file": "reconciled_new.tf",
+    "line": 1,
+    "message": "The new object needs a secret, which the code reads from var.network_guest_secret.",
+    "next": "Set TF_VAR_network_guest_secret to the secret before you run tofu plan or apply."
+   },
+   {
+    "severity": "info",
+    "reason_code": "live_resource_new",
+    "address": "unifi_network.guest",
+    "type": "unifi_network",
+    "import_id": "65aa",
+    "name": "Guest",
+    "attribute_paths": [],
+    "file": "reconciled_new.tf",
+    "line": 1,
+    "message": "New in UniFi. Added to the code."
+   },
+   {
+    "severity": "info",
+    "reason_code": "live_only_change",
+    "address": "unifi_network.lan",
+    "name": "LAN",
+    "attribute_paths": [
+     [
+      "dhcp",
+      "start"
+     ]
+    ],
+    "old": "10.0.0.2",
+    "new": null,
+    "file": "main.tf",
+    "line": 4,
+    "message": "Changed in UniFi. Removed from the code."
+   },
+   {
+    "severity": "info",
+    "reason_code": "live_only_change",
+    "address": "unifi_network.lan",
+    "name": "LAN",
+    "attribute_paths": [
+     [
+      "name"
+     ]
+    ],
+    "old": "lan",
+    "new": "\u003coffice\u003e",
+    "file": "main.tf",
+    "line": 4,
+    "message": "Changed in UniFi. Written to the code."
+   },
+   {
+    "severity": "warning",
+    "reason_code": "pending_create",
+    "address": "unifi_network.new",
+    "attribute_paths": [],
+    "message": "In the code but not in UniFi yet. The next tofu apply creates it."
+   },
+   {
+    "severity": "blocking",
+    "reason_code": "edit_refused",
+    "address": "unifi_port_profile.p",
+    "attribute_paths": [
+     [
+      "name"
+     ]
+    ],
+    "old": "p",
+    "new": "q",
+    "file": "p.tf",
+    "line": 7,
+    "message": "not changed: the value is computed by an expression. Set it to \"q\" by hand, or change it back in UniFi.",
+    "next": "Make the code match UniFi by hand, or change it back in UniFi, then run again."
+   },
+   {
+    "severity": "info",
+    "reason_code": "held_for_object",
+    "address": "unifi_port_profile.p",
+    "attribute_paths": [
+     [
+      "poe"
+     ]
+    ],
+    "old": "off",
+    "new": "on",
+    "message": "Changed in UniFi, but not written: this object has another item that needs you first."
+   },
+   {
+    "severity": "blocking",
+    "reason_code": "controller_resource_deleted",
+    "address": "unifi_setting.site",
+    "attribute_paths": [],
+    "message": "Deleted in UniFi. ubitofu never removes this kind of object from the code by itself.",
+    "next": "If that is right, remove its block and any import block from the code. If not, recreate it in UniFi."
+   },
+   {
+    "severity": "blocking",
+    "reason_code": "deletion_limit",
+    "address": "unifi_wlan.gone",
+    "attribute_paths": [],
+    "message": "not deleted: 5 objects were deleted in UniFi, which is at or over the limit of 5. If that is right, rerun with --allow-delete unifi_wlan.gone.",
+    "next": "If the deletion is wrong, recreate the object in UniFi."
+   },
+   {
+    "severity": "warning",
+    "reason_code": "secret_suppressed",
+    "address": "unifi_wlan.home",
+    "attribute_paths": [
+     [
+      "passphrase"
+     ]
+    ],
+    "message": "UniFi did not return this secret, so it was not checked."
+   },
+   {
+    "severity": "blocking",
+    "reason_code": "live_secret_change_uncapturable",
+    "address": "unifi_wlan.home",
+    "attribute_paths": [
+     [
+      "radius_secret"
+     ]
+    ],
+    "message": "This secret differs in UniFi. ubitofu never writes secrets into code.",
+    "next": "Put UniFi's secret where the code reads it (for a variable, TF_VAR_ and its name), or set UniFi back."
+   }
+  ],
+  "payload": {
+   "changed_paths": [
+    "main.tf",
+    "ubitofu.base.json"
+   ]
+  }
+ },
+ "not_covered": [
+  {
+   "status": "not_checked",
+   "kind": "endpoint",
+   "name": "rest/channelplan",
+   "detail": "channel plans were not read"
+  },
+  {
+   "status": "gap",
+   "kind": "field",
+   "name": "unifi_wlan a",
+   "detail": "unmapped"
+  },
+  {
+   "status": "gap",
+   "kind": "field",
+   "name": "unifi_wlan z",
+   "detail": "unmapped"
+  }
+ ],
+ "coverage_changed": true
+}
