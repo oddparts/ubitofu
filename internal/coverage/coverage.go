@@ -22,12 +22,6 @@ import (
 // list indexes. unifi_setting's paths start with the section key.
 type Wire map[string][]string
 
-// Collection is one listing of an endpoint that has no resource type.
-type Collection struct {
-	Records   []json.RawMessage
-	NotServed bool
-}
-
 // endpoints are the collections only coverage cares about, and what they hold.
 var endpoints = map[string]string{
 	"rest/channelplan":                "channel plans",
@@ -39,7 +33,7 @@ var endpoints = map[string]string{
 	"v2/api/site/{site}/wan-slas":     "WAN SLA monitors",
 }
 
-// Endpoints lists the collections New wants besides the inventory, sorted.
+// Endpoints is what New wants as the controller client's Extra, sorted.
 func Endpoints() []string { return slices.Sorted(maps.Keys(endpoints)) }
 
 // Finding is one line of a report.
@@ -79,9 +73,8 @@ func printable(key string) string {
 	return key
 }
 
-// New reports on one read. extra holds the Endpoints that were listed; one that
-// is missing from it is not checked.
-func New(inv controller.Inventory, extra map[string]Collection, wire Wire) Report {
+// New reports on one read. An Endpoints entry that inv.Extra lacks is not checked.
+func New(inv controller.Inventory, wire Wire) Report {
 	var r Report
 	for typ := range wire {
 		if _, ok := policy.For(typ); !ok {
@@ -95,7 +88,8 @@ func New(inv controller.Inventory, extra map[string]Collection, wire Wire) Repor
 		r.record(record, wire[record.Type])
 	}
 	for endpoint, holds := range endpoints {
-		r.collection(endpoint, holds, extra)
+		c, listed := inv.Extra[endpoint]
+		r.collection(endpoint, holds, c, listed)
 	}
 	for _, list := range []*[]Finding{&r.Gaps, &r.NotChecked, &r.NotServed, &r.Accepted} {
 		slices.SortFunc(*list, func(a, b Finding) int {
@@ -110,10 +104,9 @@ func New(inv controller.Inventory, extra map[string]Collection, wire Wire) Repor
 	return r
 }
 
-func (r *Report) collection(endpoint, holds string, extra map[string]Collection) {
-	c, read := extra[endpoint]
+func (r *Report) collection(endpoint, holds string, c controller.Collection, listed bool) {
 	switch {
-	case !read:
+	case !listed || c.Err != nil:
 		r.NotChecked = append(r.NotChecked, Finding{"endpoint", endpoint, holds + " were not read"})
 	case c.NotServed:
 		r.NotServed = append(r.NotServed, Finding{"endpoint", endpoint, "the controller does not serve it"})

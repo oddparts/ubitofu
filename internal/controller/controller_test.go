@@ -95,6 +95,12 @@ func emptySite() map[string]answer {
 
 func read(t *testing.T, answers map[string]answer, site string, managed ...string) (Inventory, []string, error) {
 	t.Helper()
+	return readWith(t, answers, Client{Site: site}, managed...)
+}
+
+// readWith points client at a fake controller giving answers, and reads it.
+func readWith(t *testing.T, answers map[string]answer, client Client, managed ...string) (Inventory, []string, error) {
+	t.Helper()
 	var requests []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		requests = append(requests, req.Method+" "+req.URL.RequestURI())
@@ -109,10 +115,8 @@ func read(t *testing.T, answers map[string]answer, site string, managed ...strin
 		_, _ = io.WriteString(w, a.body)
 	}))
 	defer server.Close()
-	client := Client{
-		API: testAPI{server.URL}, Site: site,
-		NotFound: func(err error) bool { return errors.Is(err, errNotFound) },
-	}
+	client.NotFound = func(err error) bool { return errors.Is(err, errNotFound) }
+	client.API = testAPI{server.URL}
 	inv, err := client.Read(t.Context(), managed)
 	return inv, requests, err
 }
@@ -323,5 +327,81 @@ func TestReadCancelled(t *testing.T) {
 	_, err := Client{API: testAPI{"http://192.0.2.1"}, Site: "default"}.Read(ctx, nil)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// cancelOn cancels the run as it asks for path.
+type cancelOn struct {
+	Doer
+	path   string
+	cancel context.CancelFunc
+}
+
+func (c *cancelOn) Do(ctx context.Context, method, path string, body, out any) error {
+	if path == c.path {
+		c.cancel()
+	}
+	return c.Doer.Do(ctx, method, path, body, out)
+}
+
+func TestReadExtra(t *testing.T) {
+	const v1Extra, v2Extra = "rest/channelplan", "v2/api/site/{site}/qos-rules"
+	for name, tc := range map[string]struct {
+		endpoint, path string
+		answer
+		records   int
+		notServed bool
+		err       string
+	}{
+		"v1":       {v1Extra, v1 + v1Extra, list(`{"_id":"1"}`), 1, false, ""},
+		"v2":       {v2Extra, v2 + "qos-rules", bare(`{"_id":"1"}`, `{"_id":"2"}`), 2, false, ""},
+		"empty":    {v2Extra, v2 + "qos-rules", bare(), 0, false, ""},
+		"404":      {v2Extra, v2 + "qos-rules", answer{status: 404}, 0, true, ""},
+		"503":      {v1Extra, v1 + v1Extra, answer{status: 503}, 0, false, "503"},
+		"rc error": {v1Extra, v1 + v1Extra, answer{body: `{"meta":{"rc":"error"},"data":[]}`}, 0, false, "not a successful list"},
+		"not JSON": {v2Extra, v2 + "qos-rules", answer{body: "<html>"}, 0, false, "not JSON"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			answers := emptySite()
+			plain, _, err := read(t, answers, "default")
+			if err != nil {
+				t.Fatal(err)
+			}
+			answers[tc.path] = tc.answer
+			inv, _, err := readWith(t, answers, Client{Site: "default", Extra: []string{tc.endpoint}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, listed := inv.Extra[tc.endpoint]
+			if !listed || len(got.Records) != tc.records || got.NotServed != tc.notServed {
+				t.Errorf("collection %+v, listed %t", got, listed)
+			}
+			switch want := "GET " + strings.TrimPrefix(tc.path, "/") + ": "; {
+			case tc.err == "":
+				if got.Err != nil {
+					t.Errorf("error %v", got.Err)
+				}
+			case got.Err == nil || !strings.HasPrefix(got.Err.Error(), want) || !strings.Contains(got.Err.Error(), tc.err):
+				t.Errorf("error %v, want %s...%s", got.Err, want, tc.err)
+			}
+			if len(inv.Records) != len(plain.Records) || !slices.Equal(inv.NotServed, plain.NotServed) {
+				t.Errorf("an extra listing changed the records %v or types %v", inv.Records, inv.NotServed)
+			}
+		})
+	}
+}
+
+func TestReadExtraCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	api := &cancelOn{path: "api/s/default/rest/channelplan", cancel: cancel}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		_, _ = io.WriteString(w, emptySite()[req.URL.EscapedPath()].body)
+	}))
+	defer server.Close()
+	api.Doer = testAPI{server.URL}
+	inv, err := Client{API: api, Site: "default", Extra: []string{"rest/channelplan"}}.Read(ctx, nil)
+	if !errors.Is(err, context.Canceled) || inv.Records != nil || inv.Extra != nil {
+		t.Fatalf("got %v, %v", inv, err)
 	}
 }

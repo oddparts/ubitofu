@@ -35,6 +35,15 @@ type Client struct {
 	Site string
 	// NotFound reports whether an error from API.Do is a 404. Nil treats none as one.
 	NotFound func(error) bool
+	// Extra is endpoints no resource type has. Failing to list one fails nothing.
+	Extra []string
+}
+
+// Collection is what one Extra endpoint answered.
+type Collection struct {
+	Records   []json.RawMessage
+	NotServed bool
+	Err       error // why it was not read
 }
 
 // Record is one object the controller listed.
@@ -51,6 +60,8 @@ type Record struct {
 type Inventory struct {
 	Records   []Record
 	NotServed []string // resource types the controller has no endpoint for, sorted
+	// Extra is kept apart from Records, so none of it is adopted or seen as deleted.
+	Extra map[string]Collection
 }
 
 // Find returns the listed object a managed resource of type typ and import id
@@ -74,7 +85,8 @@ type reader struct {
 }
 
 // Read lists every collection. managed is the resource types the module has: one
-// whose endpoint is not served is an error. Any failure returns no inventory.
+// whose endpoint is not served is an error. A failure outside Extra, or a done
+// context, returns no inventory.
 func (c Client) Read(ctx context.Context, managed []string) (Inventory, error) {
 	r := reader{Client: c, managed: managed}
 	var endpoints []string
@@ -102,6 +114,11 @@ func (c Client) Read(ctx context.Context, managed []string) (Inventory, error) {
 	}
 	for _, id := range r.servers {
 		if err := r.read(ctx, peers.Endpoint, []policy.Policy{peers}, id); err != nil {
+			return Inventory{}, err
+		}
+	}
+	for _, endpoint := range c.Extra {
+		if err := r.readExtra(ctx, endpoint); err != nil {
 			return Inventory{}, err
 		}
 	}
@@ -157,6 +174,30 @@ func (r *reader) read(ctx context.Context, endpoint string, types []policy.Polic
 			return fmt.Errorf("GET %s: %w", path, err)
 		}
 	}
+	return nil
+}
+
+// readExtra lists one Extra endpoint. It fails only when ctx is done.
+func (r *reader) readExtra(ctx context.Context, endpoint string) error {
+	path := r.path(endpoint, "")
+	var body json.RawMessage
+	var c Collection
+	switch err := r.API.Do(ctx, http.MethodGet, path, nil, &body); {
+	case ctx.Err() != nil:
+		return fmt.Errorf("GET %s: %w", path, ctx.Err())
+	case err != nil && r.NotFound != nil && r.NotFound(err):
+		c.NotServed = true
+	case err != nil:
+		c.Err = fmt.Errorf("GET %s: %w", path, err)
+	default:
+		if c.Records, err = decode(endpoint, body); err != nil {
+			c.Err = fmt.Errorf("GET %s: %w", path, err)
+		}
+	}
+	if r.inv.Extra == nil {
+		r.inv.Extra = map[string]Collection{}
+	}
+	r.inv.Extra[endpoint] = c
 	return nil
 }
 

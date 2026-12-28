@@ -5,6 +5,7 @@ package coverage
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -27,8 +28,8 @@ func record(typ, raw string) controller.Record {
 	return controller.Record{Type: typ, Endpoint: "rest/x", Raw: json.RawMessage(raw)}
 }
 
-func records(raw ...string) Collection {
-	var c Collection
+func records(raw ...string) controller.Collection {
+	var c controller.Collection
 	for _, r := range raw {
 		c.Records = append(c.Records, json.RawMessage(r))
 	}
@@ -36,10 +37,10 @@ func records(raw ...string) Collection {
 }
 
 // allRead is every coverage endpoint listed and empty.
-func allRead() map[string]Collection {
-	extra := map[string]Collection{}
+func allRead() map[string]controller.Collection {
+	extra := map[string]controller.Collection{}
 	for _, e := range Endpoints() {
-		extra[e] = Collection{}
+		extra[e] = controller.Collection{}
 	}
 	return extra
 }
@@ -86,10 +87,12 @@ func TestBuckets(t *testing.T) {
 	}
 	extra := allRead()
 	delete(extra, "rest/channelplan")
-	extra["rest/hotspot2conf"] = Collection{NotServed: true}
+	extra["v2/api/site/{site}/wan-slas"] = controller.Collection{Err: errors.New("503")}
+	extra["rest/hotspot2conf"] = controller.Collection{NotServed: true}
 	extra["v2/api/site/{site}/qos-rules"] = records(`{"name":"q"}`, `{"name":"d","attr_hidden_id":"d"}`)
 
-	r := New(inv, extra, wire)
+	inv.Extra = extra
+	r := New(inv, wire)
 	check(t, "gaps", r.Gaps,
 		"endpoint rest/x: holds objects no resource type models",
 		"endpoint v2/api/site/{site}/qos-rules: QoS rules have no provider resource",
@@ -109,6 +112,7 @@ func TestBuckets(t *testing.T) {
 	)
 	check(t, "not checked", r.NotChecked,
 		"endpoint rest/channelplan: channel plans were not read",
+		"endpoint v2/api/site/{site}/wan-slas: WAN SLA monitors were not read",
 		"field unifi_device: rest/x mixes settings with live statistics",
 		"field unifi_nat: no map of the provider's fields",
 		"field unifi_power_supervisor: no map of the provider's fields",
@@ -128,7 +132,7 @@ func TestBuckets(t *testing.T) {
 func TestNothingReadIsNotChecked(t *testing.T) {
 	r := New(controller.Inventory{Records: []controller.Record{
 		record("unifi_setting", `[{"key":"mdns","mode":"all"}]`),
-	}}, nil, nil)
+	}}, nil)
 	if len(r.NotChecked) != len(Endpoints())+1 || len(r.Gaps) != 0 {
 		t.Errorf("gaps %q, not checked %q", lines(r.Gaps), lines(r.NotChecked))
 	}
@@ -147,8 +151,11 @@ func TestNoUserData(t *testing.T) {
 			{"key":"doh","servers":[{"enabled":"canary"},"canary"]}]`),
 		record("", `{"name":"canary","purpose":"canary"}`),
 	}}
-	extra := map[string]Collection{"rest/channelplan": records(`{"name":"canary","canary":"canary"}`, `"canary"`)}
-	md := string(New(inv, extra, wire).Markdown())
+	inv.Extra = map[string]controller.Collection{
+		"rest/channelplan":  records(`{"name":"canary","canary":"canary"}`, `"canary"`),
+		"rest/hotspot2conf": {Err: errors.New(c)},
+	}
+	md := string(New(inv, wire).Markdown())
 	for _, leak := range []string{c, "64b0c0ffee", "aa:bb", "10.0.0"} {
 		if strings.Contains(md, leak) {
 			t.Errorf("%q is in the report:\n%s", leak, md)
@@ -187,7 +194,8 @@ None.
 	// Neither record order nor the number of objects changes the file.
 	first, second := record("unifi_wlan", `{"b":1}`), record("unifi_wlan", `{"a":1}`)
 	for _, order := range [][]controller.Record{{first, second}, {second, first, second}} {
-		got := string(New(controller.Inventory{Records: order}, allRead(), Wire{"unifi_wlan": {"name"}}).Markdown())
+		inv := controller.Inventory{Records: order, Extra: allRead()}
+		got := string(New(inv, Wire{"unifi_wlan": {"name"}}).Markdown())
 		if got != want {
 			t.Errorf("got:\n%s", got)
 		}
