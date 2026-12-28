@@ -1,0 +1,327 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 James Braid
+
+package controller
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+
+	"oddparts.dev/ubitofu/internal/policy"
+)
+
+var errNotFound = errors.New("not found")
+
+// testAPI does what the SDK's Do does with a GET: a 404 is its own error, and
+// nothing else about a 200 is checked.
+type testAPI struct{ base string }
+
+func (a testAPI) Do(ctx context.Context, method, path string, _, out any) error {
+	req, err := http.NewRequestWithContext(ctx, method, a.base+"/"+path, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	switch {
+	case resp.StatusCode == http.StatusNotFound:
+		return errNotFound
+	case resp.StatusCode != http.StatusOK:
+		return errors.New(resp.Status)
+	case resp.ContentLength == 0:
+		return nil
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+	raw, ok := out.(*json.RawMessage)
+	if !ok {
+		return fmt.Errorf("unexpected %T", out)
+	}
+	*raw = body
+	return nil
+}
+
+type answer struct {
+	status int
+	body   string
+}
+
+const (
+	v1     = "/api/s/default/"
+	v2     = "/v2/api/site/default/"
+	peers  = v2 + "wireguard/net-wg/users"
+	global = v2 + "global/config/network"
+)
+
+func list(records ...string) answer {
+	return answer{body: `{"meta":{"rc":"ok"},"data":[` + strings.Join(records, ",") + `]}`}
+}
+
+func bare(records ...string) answer { return answer{body: "[" + strings.Join(records, ",") + "]"} }
+
+// emptySite answers every collection with nothing, and one WireGuard server.
+func emptySite() map[string]answer {
+	answers := map[string]answer{}
+	for _, typ := range policy.Types() {
+		p, _ := policy.For(typ)
+		switch path := strings.ReplaceAll(p.Endpoint, "{site}", "default"); {
+		case strings.Contains(path, "{network_id}"):
+		case strings.HasPrefix(path, "v2/"):
+			answers["/"+path] = bare()
+		case strings.HasPrefix(path, "api/"):
+			answers["/"+path] = list()
+		default:
+			answers[v1+path] = list()
+		}
+	}
+	answers[global] = answer{body: `{"mdns_enabled":true}`}
+	answers[v1+"rest/networkconf"] = list(`{"_id":"net-wg","purpose":"remote-user-vpn","vpn_type":"wireguard-server"}`)
+	answers[peers] = bare()
+	return answers
+}
+
+func read(t *testing.T, answers map[string]answer, site string, managed ...string) (Inventory, []string, error) {
+	t.Helper()
+	var requests []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		requests = append(requests, req.Method+" "+req.URL.RequestURI())
+		a, ok := answers[req.URL.EscapedPath()]
+		if !ok {
+			w.WriteHeader(http.StatusTeapot)
+			return
+		}
+		if a.status != 0 {
+			w.WriteHeader(a.status)
+		}
+		_, _ = io.WriteString(w, a.body)
+	}))
+	defer server.Close()
+	client := Client{
+		API: testAPI{server.URL}, Site: site,
+		NotFound: func(err error) bool { return errors.Is(err, errNotFound) },
+	}
+	inv, err := client.Read(t.Context(), managed)
+	return inv, requests, err
+}
+
+func TestReadEveryType(t *testing.T) {
+	answers := emptySite()
+	answers[v1+"rest/networkconf"] = list(
+		`{"_id":"n1","name":"lan","purpose":"corporate","attr_no_delete":true,"attr_hidden_id":"LAN"}`,
+		`{"_id":"n2","name":"guests","purpose":"guest"}`,
+		`{"_id":"n3","name":"uplink","purpose":"wan"}`,
+		`{"_id":"net-wg","name":"roaming","purpose":"remote-user-vpn","vpn_type":"wireguard-server"}`,
+		`{"_id":"n4","name":"exit","purpose":"vpn-client","vpn_type":"wireguard-client"}`,
+		`{"_id":"n5","name":"office","purpose":"site-vpn","vpn_type":"ipsec-vpn"}`,
+		`{"_id":"n6","name":"other","purpose":"site-vpn","vpn_type":"openvpn-vpn"}`,
+	)
+	answers[peers] = bare(`{"_id":"p1","name":"phone"}`)
+	answers[v1+"rest/account"] = list(`{"_id":"a1","name":"alice"}`)
+	answers[v1+"rest/user"] = list(
+		`{"_id":"c1","mac":"00:00:5e:00:53:01","hostname":"printer","fixed_ip":"192.0.2.10"}`,
+		`{"_id":"c2","mac":"00:00:5e:00:53:02"}`,
+	)
+	answers[v1+"stat/device"] = list(`{"_id":"d1","mac":"00:00:5e:00:53:03","name":"switch","adopted":true}`)
+	answers[v1+"get/setting"] = list(`{"key":"mgmt","big":9007199254740993}`, `{"key":"ntp"}`)
+	answers["/api/self/sites"] = list(`{"_id":"s1","name":"default","attr_no_delete":true}`)
+	answers[v2+"bgp/config"] = bare(`{"_id":"b1","enabled":true}`)
+	answers[v2+"static-dns"] = bare(`{"_id":"r1","key":"host.example.com","record_type":"A"}`)
+	answers[v2+"nat"] = bare(`{"_id":"x1","big":9007199254740993}`)
+	// One record for every other type, named after it.
+	plain := map[string]string{}
+	for _, typ := range policy.Types() {
+		p, _ := policy.For(typ)
+		path := strings.ReplaceAll(p.Endpoint, "{site}", "default")
+		if strings.HasPrefix(path, "v2/") {
+			path = "/" + path
+		} else {
+			path = v1 + path
+		}
+		record := `{"_id":"` + typ + `","default_zone":false,"predefined":false}`
+		if a, ok := answers[path]; ok && a == list() {
+			answers[path], plain[typ] = list(record), typ
+		} else if ok && a == bare() {
+			answers[path], plain[typ] = bare(record), typ
+		}
+	}
+
+	inv, _, err := read(t, answers, "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	seen := map[string]bool{}
+	for _, r := range inv.Records {
+		seen[r.Type] = true
+		if r.ImportID != r.Type && plain[r.Type] == "" {
+			got = append(got, fmt.Sprintf("%s %s %s %t", r.Type, r.ImportID, r.Name, r.Adopt))
+		}
+	}
+	want := []string{
+		" n6 other false",
+		"unifi_bgp default bgp true",
+		"unifi_client 00:00:5e:00:53:01 printer true",
+		"unifi_client 00:00:5e:00:53:02 c2 false",
+		"unifi_device 00:00:5e:00:53:03 switch true",
+		"unifi_dns_record r1 host.example.com true",
+		"unifi_global_config_network default global_config_network false",
+		"unifi_nat x1 x1 true",
+		"unifi_network n1 lan true",
+		"unifi_network n2 guests true",
+		"unifi_radius_user a1 alice true",
+		"unifi_setting default setting false",
+		"unifi_site s1 default false",
+		"unifi_site_to_site_vpn n5 office true",
+		"unifi_vpn_client n4 exit true",
+		"unifi_vpn_server net-wg roaming true",
+		"unifi_wan n3 uplink true",
+		"unifi_wireguard_peer net-wg:p1 phone true",
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("records:\n%s", strings.Join(got, "\n"))
+	}
+	for _, typ := range policy.Types() {
+		if !seen[typ] && typ != "unifi_account" {
+			t.Errorf("%s: no record", typ)
+		}
+	}
+	for _, id := range [][2]string{{"unifi_account", "a1"}, {"unifi_wan", "n1"}, {"unifi_network", "n6"}} {
+		if _, ok := inv.Find(id[0], id[1]); !ok {
+			t.Errorf("Find(%s, %s): not found", id[0], id[1])
+		}
+	}
+	if _, ok := inv.Find("unifi_wlan", "n1"); ok {
+		t.Error("Find looked outside the type's collection")
+	}
+	for _, typ := range []string{"unifi_nat", "unifi_setting"} {
+		i := slices.IndexFunc(inv.Records, func(r Record) bool { return r.Type == typ })
+		if !strings.Contains(string(inv.Records[i].Raw), "9007199254740993") {
+			t.Errorf("%s lost a number: %s", typ, inv.Records[i].Raw)
+		}
+	}
+}
+
+func TestReadFails(t *testing.T) {
+	const marker = "s3cr3t"
+	wlan, nat := v1+"rest/wlanconf", v2+"nat"
+	for name, tc := range map[string]struct {
+		path string
+		answer
+	}{
+		"server error":         {wlan, answer{status: 503, body: marker}},
+		"v1 error":             {wlan, answer{body: `{"meta":{"rc":"error","msg":"s3cr3t"},"data":[]}`}},
+		"v1 no envelope":       {wlan, bare()},
+		"v1 no data":           {wlan, answer{body: `{"meta":{"rc":"ok"}}`}},
+		"v1 null data":         {wlan, answer{body: `{"meta":{"rc":"ok"},"data":null}`}},
+		"v1 truncated":         {wlan, answer{body: `{"meta":{"rc":"ok"},"data":[{"_id":"s3cr3t"}`}},
+		"v1 not an object":     {wlan, list(`"s3cr3t"`)},
+		"v1 null record":       {wlan, list(`null`)},
+		"v1 no id":             {wlan, list(`{"name":"s3cr3t"}`)},
+		"empty":                {nat, answer{}},
+		"HTML":                 {nat, answer{body: "<html>s3cr3t"}},
+		"null":                 {nat, answer{body: "null"}},
+		"v2 error":             {nat, answer{body: `{"code":"x","message":"s3cr3t","errorCode":400}`}},
+		"v1 error on v2":       {nat, answer{body: `{"meta":{"rc":"error"},"data":[]}`}},
+		"page of results":      {nat, answer{body: `{"data":[],"total_element_count":900}`}},
+		"object error":         {global, answer{body: `{"code":"x","message":"s3cr3t"}`}},
+		"object empty":         {global, answer{body: `{}`}},
+		"object list":          {global, bare()},
+		"two singletons":       {v2 + "bgp/config", bare(`{"_id":"1"}`, `{"_id":"2"}`)},
+		"setting not object":   {v1 + "get/setting", list(`"s3cr3t"`)},
+		"client without a mac": {v1 + "rest/user", list(`{"_id":"s3cr3t"}`)},
+		"peer without an id":   {peers, bare(`{"name":"s3cr3t"}`)},
+		"peers fail":           {peers, answer{status: 500}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			answers := emptySite()
+			answers[tc.path] = tc.answer
+			inv, _, err := read(t, answers, "default")
+			if err == nil {
+				t.Fatal("no error")
+			}
+			if want := "GET " + strings.TrimPrefix(tc.path, "/"); !strings.HasPrefix(err.Error(), want) {
+				t.Errorf("error %q does not start %q", err, want)
+			}
+			if strings.Contains(err.Error(), marker) {
+				t.Errorf("error repeats the answer: %q", err)
+			}
+			if inv.Records != nil || inv.NotServed != nil {
+				t.Errorf("partial inventory: %v", inv)
+			}
+		})
+	}
+}
+
+func TestReadNotServed(t *testing.T) {
+	gone := answer{status: 404}
+	for name, tc := range map[string]struct {
+		path      string
+		notServed []string
+	}{
+		"one type":   {v2 + "nat", []string{"unifi_nat"}},
+		"shared":     {v1 + "rest/account", []string{"unifi_account", "unifi_radius_user"}},
+		"one server": {peers, []string{"unifi_wireguard_peer"}},
+		"networks": {v1 + "rest/networkconf", []string{
+			"unifi_network", "unifi_site_to_site_vpn", "unifi_vpn_client", "unifi_vpn_server", "unifi_wan",
+			"unifi_wireguard_peer",
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			answers := emptySite()
+			answers[tc.path] = gone
+			inv, _, err := read(t, answers, "default", "unifi_wlan")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(inv.NotServed, tc.notServed) {
+				t.Errorf("not served %v, want %v", inv.NotServed, tc.notServed)
+			}
+			for _, typ := range tc.notServed {
+				_, _, err := read(t, answers, "default", typ)
+				if err == nil || !strings.HasPrefix(err.Error(), "GET ") || !strings.HasSuffix(err.Error(), "manages "+typ) {
+					t.Errorf("managing %s: %v", typ, err)
+				}
+			}
+		})
+	}
+}
+
+func TestReadEscapes(t *testing.T) {
+	answers := map[string]answer{}
+	for path, a := range emptySite() {
+		answers[strings.Replace(path, "/default", "/a%2Fb%3F", 1)] = a
+	}
+	site := "/v2/api/site/a%2Fb%3F/"
+	answers["/api/s/a%2Fb%3F/rest/networkconf"] = list(`{"_id":"w/g","vpn_type":"wireguard-server"}`)
+	answers[site+"wireguard/w%2Fg/users"] = bare()
+	_, requests, err := read(t, answers, "a/b?")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "GET " + site + "wireguard/w%2Fg/users?networkId=w%2Fg"; !slices.Contains(requests, want) {
+		t.Errorf("no %q in %v", want, requests)
+	}
+}
+
+func TestReadCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := Client{API: testAPI{"http://192.0.2.1"}, Site: "default"}.Read(ctx, nil)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v", err)
+	}
+}
