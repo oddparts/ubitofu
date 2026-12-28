@@ -324,6 +324,14 @@ func (p place) child(name, key string) place {
 	return p
 }
 
+// Member is the path of a member of the object at path, as decisions spell it.
+func Member(path, name string) string { return place{path: path}.child(name, "").path }
+
+// Element is the path of one element of the keyed collection at path.
+func Element(path, key string, element value.Value) string {
+	return place{path: path}.child(selector(element, key), key).path
+}
+
 // walk visits every setting below v, whole objects and elements included, and
 // does not descend where visit returns false. whole means it is compared whole.
 func walk(at place, v value.Value, keys map[string]string, visit func(at place, v value.Value, whole bool) bool) {
