@@ -195,3 +195,24 @@ func TestRevertLeavesNoEntry(t *testing.T) {
 		t.Errorf("got %v, %v", got, conflict)
 	}
 }
+
+func TestRecordReplacesParts(t *testing.T) {
+	f := &File{}
+	for _, path := range []string{"p.name", "p[k=1].x", "pp", "q.p"} {
+		f.Record("a.b", path, str("A"), str("B"))
+	}
+	f.Record("a.c", "p.name", str("A"), str("B"))
+	f.Record("a.b", "p", str("A"), value.Unknown()) // stores nothing, so replaces nothing
+	if len(f.entries) != 5 {
+		t.Fatalf("%d entries, want 5", len(f.entries))
+	}
+	f.Record("a.b", "p", str("A"), str("B"))
+	for k, want := range map[setting]bool{
+		{"a.b", "p"}: true, {"a.b", "pp"}: true, {"a.b", "q.p"}: true, {"a.c", "p.name"}: true,
+		{"a.b", "p.name"}: false, {"a.b", "p[k=1].x"}: false,
+	} {
+		if _, ok := f.entries[k]; ok != want {
+			t.Errorf("%v: kept %v", k, ok)
+		}
+	}
+}

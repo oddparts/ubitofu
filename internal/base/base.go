@@ -18,6 +18,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 
 	ctyjson "github.com/zclconf/go-cty/cty/json"
 
@@ -72,12 +73,19 @@ func (f *File) Base(address, path string, code, state, live value.Value) (_ valu
 }
 
 // Record notes that the code holds, or is being given, the live value, captured
-// or already agreeing. Secrets and unknowns are never stored.
+// or already agreeing. Secrets and unknowns are never stored. The record
+// replaces those of the setting's parts, as in path.name or path[key].
 func (f *File) Record(address, path string, state, live value.Value) {
 	_, stateOK := state.Cty()
 	_, liveOK := live.Cty()
+	if !stateOK || !liveOK {
+		return
+	}
+	maps.DeleteFunc(f.entries, func(k setting, _ Entry) bool {
+		rest, ok := strings.CutPrefix(k.path, path)
+		return ok && k.address == address && rest != "" && (rest[0] == '.' || rest[0] == '[')
+	})
 	switch k := (setting{address, path}); {
-	case !stateOK || !liveOK:
 	case value.Equal(state, live):
 		delete(f.entries, k)
 	default:
