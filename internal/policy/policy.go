@@ -6,6 +6,7 @@
 package policy
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -38,7 +39,8 @@ type Policy struct {
 	// Match names, per record key, the values that make a record in a shared
 	// collection this type's.
 	Match map[string][]string
-	// ImportID is "{id}", "{mac}", "{site}" or "{network_id}:{id}".
+	// ImportID is "{id}", "{mac}", "{site}", "{network_id}:{id}" or
+	// "{source_zone_id}:{destination_zone_id}".
 	ImportID string
 
 	Adoption Adoption
@@ -133,8 +135,29 @@ func noAppTarget(r map[string]any) bool {
 	return r["predefined"] == false
 }
 
+// UniFi derives predefined rules from its objects and lists them with the others.
+func notPredefined(r map[string]any) bool { return r["predefined"] != true }
+
+// An upgrade turns a gateway's old echo and DNS checks into a profile. Nothing
+// marks it, so it is told by its content until someone edits it.
+func notMigrated(r map[string]any) bool {
+	monitors, _ := r["monitors"].([]any)
+	var checks []string
+	for _, m := range monitors {
+		m, _ := m.(map[string]any)
+		alert, _ := m["alert"].(map[string]any)
+		checks = append(checks, fmt.Sprint(m["type"], m["interval"], m["time_period"],
+			alert["threshold_policy"], alert["latency_threshold"], alert["loss_threshold"], alert["jitter_threshold"]))
+	}
+	icmp := fmt.Sprint("ICMP", 3, 60, "any", nil, 50, nil)
+	dns := fmt.Sprint("DNS", 10, 30, "any", 1500, 100, nil)
+	return r["name"] != "Custom Verification" || r["monitor_health_type"] != "MAJORITY" ||
+		!slices.Equal(checks, []string{icmp, dns, dns})
+}
+
 var table = map[string]Policy{
 	"unifi_account":           {Endpoint: "rest/account", Adoption: Never}, // deprecated alias of radius_user
+	"unifi_acl_rule":          {Endpoint: v2 + "acl-rules", filter: notPredefined},
 	"unifi_ap_group":          {Endpoint: v2 + "apgroups"},
 	"unifi_bgp":               {Endpoint: v2 + "bgp/config", ImportID: "{site}", Deletion: Ask, Key: []string{"site"}},
 	"unifi_client":            {Endpoint: "rest/user", ImportID: "{mac}", Key: []string{"mac"}, filter: hasFixedIP},
@@ -151,8 +174,13 @@ var table = map[string]Policy{
 	"unifi_dynamic_dns":     {Endpoint: "rest/dynamicdns", Key: []string{"host_name"}}, //nolint:misspell // the controller's path
 	"unifi_firewall_group":  {Endpoint: "rest/firewallgroup"},
 	"unifi_firewall_policy": {Endpoint: v2 + "firewall-policies", filter: noAppTarget},
-	"unifi_firewall_rule":   {Endpoint: "rest/firewallrule"},
-	"unifi_firewall_zone":   {Endpoint: v2 + "firewall/zone", filter: is("default_zone", false)},
+	// An order is not an object, so nothing in UniFi shows that one is missing.
+	"unifi_firewall_policy_order": {
+		Endpoint: v2 + "firewall-policies", ImportID: "{source_zone_id}:{destination_zone_id}", Adoption: Never,
+		Key: []string{"source_zone_id", "destination_zone_id"},
+	},
+	"unifi_firewall_rule": {Endpoint: "rest/firewallrule"},
+	"unifi_firewall_zone": {Endpoint: v2 + "firewall/zone", filter: is("default_zone", false)},
 	"unifi_global_config_network": {
 		Endpoint: v2 + "global/config/network", ImportID: "{site}", Adoption: Never, Deletion: Ask, Key: []string{"site"},
 	},
@@ -167,6 +195,7 @@ var table = map[string]Policy{
 	"unifi_port_forward":     {Endpoint: "rest/portforward"},
 	"unifi_port_profile":     {Endpoint: "rest/portconf"},
 	"unifi_power_supervisor": {Endpoint: v2 + "power-supervisors", Adoption: Never, Key: []string{"device_mac"}},
+	"unifi_qos_rule":         {Endpoint: v2 + "qos-rules", filter: notPredefined},
 	"unifi_radius_profile":   {Endpoint: "rest/radiusprofile"},
 	"unifi_radius_user":      {Endpoint: "rest/account"},
 	"unifi_schedule_task":    {Endpoint: "rest/scheduletask", filter: upgradesFirmware},
@@ -187,6 +216,7 @@ var table = map[string]Policy{
 	},
 	"unifi_vpn_server": {Endpoint: networks, Match: purpose("remote-user-vpn"), filter: every},
 	"unifi_wan":        {Endpoint: networks, Match: purpose("wan"), filter: every},
+	"unifi_wan_sla":    {Endpoint: v2 + "wan-slas", filter: notMigrated},
 	"unifi_wireguard_peer": {
 		Endpoint: v2 + "wireguard/{network_id}/users", ImportID: "{network_id}:{id}", Key: []string{"public_key"},
 	},

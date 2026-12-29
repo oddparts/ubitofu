@@ -26,11 +26,8 @@ type Wire map[string][]string
 var endpoints = map[string]string{
 	"rest/channelplan":                "channel plans",
 	"rest/hotspot2conf":               "Hotspot 2.0 config",
-	"v2/api/site/{site}/acl-rules":    "switch ACL rules",
 	"v2/api/site/{site}/device-tags":  "device tags",
-	"v2/api/site/{site}/qos-rules":    "QoS rules",
 	"v2/api/site/{site}/trafficrules": "traffic rules",
-	"v2/api/site/{site}/wan-slas":     "WAN SLA monitors",
 }
 
 // Endpoints is what New wants as the controller client's Extra, sorted.

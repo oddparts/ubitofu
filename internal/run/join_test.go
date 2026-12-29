@@ -49,6 +49,7 @@ func TestListing(t *testing.T) {
 		{"unifi_wireguard_peer", obj(map[string]string{"network_id": "n1", "id": "p1"}), merge.Listed},
 		{"unifi_wireguard_peer", obj(map[string]string{"id": "p1"}), merge.ListingIncomplete},
 		{"unifi_bgp", obj(nil), merge.NotListed},
+		{"unifi_firewall_policy_order", obj(map[string]string{"id": "z1:z2"}), merge.ListingIncomplete},
 	} {
 		p, _ := policy.For(tt.typ)
 		if got := listing(p, inv, tt.obj, "default"); got != tt.want {

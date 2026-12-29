@@ -8,11 +8,12 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 )
 
 // testdata/surface.json is the provider's surface.Resources at commit
-// dee3b066, cut to top-level attribute paths and element keys.
+// 56891909, cut to top-level attribute paths and element keys.
 func TestAgainstProviderSurface(t *testing.T) {
 	src, err := os.ReadFile("testdata/surface.json")
 	if err != nil {
@@ -68,6 +69,15 @@ func TestAgainstProviderSurface(t *testing.T) {
 	}
 }
 
+// What an upgrade makes of a gateway's own echo server and DNS checks.
+const migratedSLA = `{"_id":"s1","name":"Custom Verification","monitor_health_type":"MAJORITY","monitors":[
+	{"monitor_id":1,"type":"ICMP","target":"192.0.2.1","interval":3,"time_period":60,
+	 "alert":{"threshold_policy":"any","loss_threshold":50}},
+	{"monitor_id":2,"type":"DNS","target":"1.1.1.1","domain":"ui.com","interval":10,"time_period":30,
+	 "alert":{"threshold_policy":"any","latency_threshold":1500,"loss_threshold":100}},
+	{"monitor_id":3,"type":"DNS","target":"8.8.8.8","domain":"ui.com","interval":10,"time_period":30,
+	 "alert":{"threshold_policy":"any","latency_threshold":1500,"loss_threshold":100}}]}`
+
 func TestAdoptable(t *testing.T) {
 	for _, tc := range []struct {
 		typ, record string
@@ -90,6 +100,14 @@ func TestAdoptable(t *testing.T) {
 		{"unifi_firewall_policy", `{"predefined":false,"destination":{"matching_target":"app"}}`, false},
 		{"unifi_firewall_zone", `{"default_zone":false}`, true},
 		{"unifi_firewall_zone", `{"default_zone":true}`, false},
+		{"unifi_firewall_policy_order", `{"predefined":false}`, false},
+		{"unifi_acl_rule", `{"predefined":false}`, true},
+		{"unifi_acl_rule", `{"predefined":true,"origin_type":"object_acl_rule"}`, false},
+		{"unifi_qos_rule", `{}`, true},
+		{"unifi_qos_rule", `{"predefined":true}`, false},
+		{"unifi_wan_sla", `{"name":"Fiber","monitor_health_type":"ALL","monitors":[]}`, true},
+		{"unifi_wan_sla", migratedSLA, false},
+		{"unifi_wan_sla", strings.Replace(migratedSLA, `"loss_threshold":50`, `"loss_threshold":20`, 1), true},
 		{"unifi_schedule_task", `{"action":"upgrade"}`, true},
 		{"unifi_schedule_task", `{"action":"other"}`, false},
 		{"unifi_account", `{}`, false},

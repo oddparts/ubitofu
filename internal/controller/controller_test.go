@@ -199,7 +199,8 @@ func TestReadEveryType(t *testing.T) {
 		t.Errorf("records:\n%s", strings.Join(got, "\n"))
 	}
 	for _, typ := range policy.Types() {
-		if !seen[typ] && typ != "unifi_account" {
+		// Another type has the records of these two.
+		if !seen[typ] && typ != "unifi_account" && typ != "unifi_firewall_policy_order" {
 			t.Errorf("%s: no record", typ)
 		}
 	}
@@ -345,7 +346,7 @@ func (c *cancelOn) Do(ctx context.Context, method, path string, body, out any) e
 }
 
 func TestReadExtra(t *testing.T) {
-	const v1Extra, v2Extra = "rest/channelplan", "v2/api/site/{site}/qos-rules"
+	const v1Extra, v2Extra = "rest/channelplan", "v2/api/site/{site}/trafficrules"
 	for name, tc := range map[string]struct {
 		endpoint, path string
 		answer
@@ -354,12 +355,12 @@ func TestReadExtra(t *testing.T) {
 		err       string
 	}{
 		"v1":       {v1Extra, v1 + v1Extra, list(`{"_id":"1"}`), 1, false, ""},
-		"v2":       {v2Extra, v2 + "qos-rules", bare(`{"_id":"1"}`, `{"_id":"2"}`), 2, false, ""},
-		"empty":    {v2Extra, v2 + "qos-rules", bare(), 0, false, ""},
-		"404":      {v2Extra, v2 + "qos-rules", answer{status: 404}, 0, true, ""},
+		"v2":       {v2Extra, v2 + "trafficrules", bare(`{"_id":"1"}`, `{"_id":"2"}`), 2, false, ""},
+		"empty":    {v2Extra, v2 + "trafficrules", bare(), 0, false, ""},
+		"404":      {v2Extra, v2 + "trafficrules", answer{status: 404}, 0, true, ""},
 		"503":      {v1Extra, v1 + v1Extra, answer{status: 503}, 0, false, "503"},
 		"rc error": {v1Extra, v1 + v1Extra, answer{body: `{"meta":{"rc":"error"},"data":[]}`}, 0, false, "not a successful list"},
-		"not JSON": {v2Extra, v2 + "qos-rules", answer{body: "<html>"}, 0, false, "not JSON"},
+		"not JSON": {v2Extra, v2 + "trafficrules", answer{body: "<html>"}, 0, false, "not JSON"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			answers := emptySite()

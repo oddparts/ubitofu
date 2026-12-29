@@ -92,7 +92,9 @@ func listing(p policy.Policy, inv controller.Inventory, object value.Value, site
 	id := importID(p, object, site)
 	// Only one site was listed.
 	other := p.Type != "unifi_site" && text(object, "site") != "" && text(object, "site") != site
-	if id == "" || other || slices.Contains(inv.NotServed, p.Type) {
+	// The policies hold an order, so no record of its own can be missing.
+	order := p.Type == "unifi_firewall_policy_order"
+	if id == "" || other || order || slices.Contains(inv.NotServed, p.Type) {
 		return merge.ListingIncomplete
 	}
 	if slices.ContainsFunc(inv.Records, func(r controller.Record) bool {

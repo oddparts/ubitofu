@@ -87,15 +87,15 @@ func TestBuckets(t *testing.T) {
 	}
 	extra := allRead()
 	delete(extra, "rest/channelplan")
-	extra["v2/api/site/{site}/wan-slas"] = controller.Collection{Err: errors.New("503")}
+	extra["v2/api/site/{site}/device-tags"] = controller.Collection{Err: errors.New("503")}
 	extra["rest/hotspot2conf"] = controller.Collection{NotServed: true}
-	extra["v2/api/site/{site}/qos-rules"] = records(`{"name":"q"}`, `{"name":"d","attr_hidden_id":"d"}`)
+	extra["v2/api/site/{site}/trafficrules"] = records(`{"name":"q"}`, `{"name":"d","attr_hidden_id":"d"}`)
 
 	inv.Extra = extra
 	r := New(inv, wire, nil)
 	check(t, "gaps", r.Gaps,
 		"endpoint rest/x: holds objects no resource type models",
-		"endpoint v2/api/site/{site}/qos-rules: QoS rules have no provider resource",
+		"endpoint v2/api/site/{site}/trafficrules: traffic rules have no provider resource",
 		"field unifi_setting doh.servers[].stamp: the provider does not map it",
 		"field unifi_setting mgmt.x_mgmt_key: the provider does not map it (looks like a secret)",
 		"field unifi_setting peer_to_peer.psk: the provider does not map it (looks like a secret)",
@@ -112,7 +112,7 @@ func TestBuckets(t *testing.T) {
 	)
 	check(t, "not checked", r.NotChecked,
 		"endpoint rest/channelplan: channel plans were not read",
-		"endpoint v2/api/site/{site}/wan-slas: WAN SLA monitors were not read",
+		"endpoint v2/api/site/{site}/device-tags: device tags were not read",
 		"field unifi_device: rest/x mixes settings with live statistics",
 		"field unifi_nat: no map of the provider's fields",
 		"field unifi_power_supervisor: no map of the provider's fields",
@@ -123,7 +123,7 @@ func TestBuckets(t *testing.T) {
 	)
 	check(t, "accepted", r.Accepted,
 		"endpoint rest/x: built-in objects cannot be managed",
-		"endpoint v2/api/site/{site}/qos-rules: built-in QoS rules cannot be managed",
+		"endpoint v2/api/site/{site}/trafficrules: built-in traffic rules cannot be managed",
 		"resource unifi_power_supervisor: ubitofu never adopts it",
 		"section super_mgmt: console-scope; a site-scoped unifi_setting cannot model it",
 	)
