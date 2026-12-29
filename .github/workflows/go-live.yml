@@ -1,0 +1,88 @@
+# The Go ubitofu against real controllers: the built binary, OpenTofu and the
+# released provider (livetest/). Dispatch only, until it has been green once.
+name: go-live
+
+on:
+  workflow_dispatch:
+    inputs:
+      line:
+        description: "Controller release: both, 10 (Network 10.6) or 11 (Network 11)"
+        type: choice
+        options: [both, "10", "11"]
+        default: both
+      run:
+        description: go test -run pattern; empty runs every shard
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    name: Network ${{ matrix.line }} / ${{ matrix.shard }}
+    runs-on: ${{ vars.CI_DOCKER_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      # The docker runners are shared with every repository.
+      max-parallel: 2
+      matrix:
+        line: ${{ fromJSON((inputs.line == '10' && '["10"]') || (inputs.line == '11' && '["11"]') || '["10","11"]') }}
+        shard: ${{ fromJSON(inputs.run != '' && '["selected"]' || '["rest","types","safety","devices"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: livetest/go.mod
+          cache-dependency-path: |
+            go.sum
+            livetest/go.sum
+      - name: Install OpenTofu
+        run: sudo bash ci/install-tofu.sh
+      - name: Install unifi-emu-herder
+        id: herder
+        uses: oddparts/unifi-emu/.github/actions/install-herder@ae204cc4e58b1fe50ab8023a465f10ca3f2b642a # v0.7.0
+      - name: Run the live tests
+        working-directory: livetest
+        env:
+          UNIFI_LIVE_LINE: ${{ matrix.line }}
+          UNIFI_LIVE_ARTIFACTS: ${{ github.workspace }}/live-artifacts
+          UNIFI_TEST_HERDER_BIN: ${{ steps.herder.outputs.path }}
+          SHARD: ${{ matrix.shard }}
+          RUN_PATTERN: ${{ inputs.run }}
+        run: |
+          set -euo pipefail
+          types='^TestTypes$'
+          devices='^TestDevice'
+          safety='^Test(TwoUIEdits|UIEditWhile|ConflictBeside|CodeRemoves|BulkDeletion|DeletingEvery|CollectionThat|DryRun|ChangedSecret|NewWLAN|Paging)'
+          # "rest" skips the other shards, so a new test always lands somewhere.
+          case "$SHARD" in
+            types) select=(-run "$types") ;;
+            safety) select=(-run "$safety") ;;
+            devices) select=(-run "$devices") ;;
+            rest) select=(-skip "$types|$safety|$devices") ;;
+            selected) select=(-run "$RUN_PATTERN") ;;
+          esac
+          go test -count=1 -v -timeout 85m "${select[@]}" ./... 2>&1 | tee "$RUNNER_TEMP/live.log"
+          grep -q '^--- PASS' "$RUNNER_TEMP/live.log" || { echo "::error::no test ran"; exit 1; }
+      - name: Collect the log
+        if: failure()
+        run: |
+          mkdir -p live-artifacts
+          if [ -f "$RUNNER_TEMP/live.log" ]; then
+            sed '/::add-mask::/d' "$RUNNER_TEMP/live.log" > live-artifacts/go-test.log
+          fi
+      # The forge refuses upload-artifact v4 and later; GitHub refuses v3.
+      - name: Upload reports, plans and logs (forge)
+        if: failure() && github.server_url != 'https://github.com'
+        uses: actions/upload-artifact@c6a3b2bd78b3985e4b2f15397fec357f0fd808de # v3.2.2-node20
+        with:
+          name: go-live-${{ matrix.line }}-${{ matrix.shard }}
+          path: live-artifacts
+      - name: Upload reports, plans and logs
+        if: failure() && github.server_url == 'https://github.com'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-live-${{ matrix.line }}-${{ matrix.shard }}
+          path: live-artifacts
