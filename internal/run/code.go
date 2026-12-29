@@ -449,10 +449,12 @@ func (c *code) capture(editor *edit.Editor, d merge.Decision) *edit.Refusal {
 }
 
 // asWritten is the code's value of a whole object or element without the
-// members the code leaves out, which the editor would not find.
+// members the code leaves out or cannot set, which the editor would not find.
 func (c *code) asWritten(v value.Value, address, path string, at []edit.Step) value.Value {
-	return c.trim(v, address, path, at, func(member string, _ []edit.Step, _ value.Value) bool {
-		return !c.omitted[address][member]
+	block := c.schema[c.changes[address].Type]
+	return c.trim(v, address, path, at, func(member string, steps []edit.Step, _ value.Value) bool {
+		computed, _ := schemaAt(block, steps)
+		return !computed && !c.omitted[address][member]
 	})
 }
 

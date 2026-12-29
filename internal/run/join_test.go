@@ -4,6 +4,9 @@
 package run
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	tfjson "github.com/hashicorp/terraform-json"
@@ -101,6 +104,41 @@ func TestWhatOnlyTheProviderSetsIsDropped(t *testing.T) {
 	}
 	if _, set := schemaAt(block, c.steps["unifi_x.a"]["tags"]); !set {
 		t.Error("a set attribute is compared as a list")
+	}
+}
+
+// A list without an element key is written whole, and its elements can hold what
+// only the provider sets, such as the number of a WAN SLA monitor.
+func TestListElementWithAComputedMember(t *testing.T) {
+	const address = "unifi_x.a"
+	dir := t.TempDir()
+	code := "resource \"unifi_x\" \"a\" {\n  probes = [\n    {\n      target = \"t1\"\n    },\n  ]\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "main.tf"), []byte(code), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m, err := module.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	probes := func(target string, id value.Value) value.Value {
+		return value.List(value.Object(map[string]value.Value{"target": value.FromCty(cty.StringVal(target)), "probe_id": id}))
+	}
+	was, now := probes("t1", value.Unknown()), probes("t2", value.FromCty(cty.NumberIntVal(7)))
+	c := newCode(m, tofu.Schema{"unifi_x": {Attributes: map[string]*tfjson.SchemaAttribute{
+		"probes": {Required: true, AttributeNestedType: &tfjson.SchemaNestedAttributeType{
+			NestingMode: tfjson.SchemaNestingModeList,
+			Attributes: map[string]*tfjson.SchemaAttribute{
+				"target": {AttributeType: cty.String, Required: true}, "probe_id": {AttributeType: cty.Number, Computed: true},
+			},
+		}},
+	}}}, tofu.Plan{Changes: []tofu.Change{{Address: address, Type: "unifi_x"}}})
+	c.steps[address] = map[string][]edit.Step{"probes": {{Name: "probes"}}}
+	editor, refused := c.edit([]merge.Decision{{Kind: merge.Capture, Address: address, Path: "probes", Old: was, New: now}})
+	if len(refused) > 0 {
+		t.Fatal(refused[0].Why)
+	}
+	if got, want := string(editor.Files()["main.tf"]), strings.Replace(code, "t1", "t2", 1); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
 
