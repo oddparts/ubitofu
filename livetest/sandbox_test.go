@@ -176,7 +176,10 @@ func (s *Sandbox) code() string {
 	return out.String()
 }
 
-// Unchanged fails unless the module is byte for byte what before holds.
+// Network 11 adds this setting to a new site by itself, some time after start-up.
+const lateSetting = "- field unifi_setting ssl_inspection.identity_certificate_all_users: the provider does not map it\n"
+
+// Unchanged fails unless the module is byte for byte what before holds, lateSetting aside.
 func (s *Sandbox) Unchanged(before map[string]string) {
 	s.t.Helper()
 	after := s.Files()
@@ -186,7 +189,7 @@ func (s *Sandbox) Unchanged(before map[string]string) {
 		}
 	}
 	for name, was := range before {
-		if after[name] != was {
+		if strings.ReplaceAll(after[name], lateSetting, "") != strings.ReplaceAll(was, lateSetting, "") {
 			s.t.Errorf("%s changed:\n--- before\n%s\n--- after\n%s", name, scrub(was), scrub(after[name]))
 		}
 	}
