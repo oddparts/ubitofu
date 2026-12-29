@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"regexp"
 	"strings"
 	"time"
 
@@ -60,10 +59,6 @@ func notFound(err error) bool {
 	return errors.As(err, &nf)
 }
 
-// serverError finds the status in the SDK's wording of a 5xx answer, which has no
-// type of its own: once retries ran out, and for a 501, which it does not retry.
-var serverError = regexp.MustCompile(` (5\d\d[A-Za-z ]*), giving up after \d+ attempt\(s\)$|\((5\d\d[A-Za-z ]*)\) for GET `)
-
 // reader refuses every method but GET: ubitofu never changes UniFi.
 type reader struct{ api controller.Doer }
 
@@ -72,10 +67,9 @@ func (r reader) Do(ctx context.Context, method, path string, body, out any) erro
 		return fmt.Errorf("refusing %s %s: ubitofu only reads from UniFi", method, path)
 	}
 	err := r.api.Do(ctx, method, path, body, out)
-	if err != nil {
-		if m := serverError.FindStringSubmatch(err.Error()); m != nil {
-			return &controller.ServerError{Status: m[1] + m[2]}
-		}
+	var refused *unifi.APIError
+	if errors.As(err, &refused) && refused.Status >= http.StatusInternalServerError {
+		return &controller.ServerError{Status: fmt.Sprintf("%d %s", refused.Status, http.StatusText(refused.Status))}
 	}
 	return err
 }

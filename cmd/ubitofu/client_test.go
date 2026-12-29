@@ -47,7 +47,7 @@ func TestCommandAgainstController(t *testing.T) {
 		{name: "in sync", handler: listAll},
 		{
 			name: "rc error", handler: answer(200, `{"meta":{"rc":"error","msg":"api.err.No"},"data":[]}`),
-			code: 1, want: "not a successful list",
+			code: 1, want: "api.err.No (200 OK)",
 		},
 		{name: "key refused", handler: answer(401, ""), code: 1, want: "API key rejected"},
 		{

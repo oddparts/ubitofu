@@ -80,7 +80,6 @@ func TestRead(t *testing.T) {
 	}
 }
 
-// The SDK gives a 5xx no type, so this holds its wording to what New looks for.
 func TestServerError(t *testing.T) {
 	for status, want := range map[int]string{503: "503 Service Unavailable", 501: "501 Not Implemented", 403: "", 401: ""} {
 		srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
