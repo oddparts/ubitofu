@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+
+	"oddparts.dev/unifi-containers/testkit"
 )
 
 // generate on a site with one of everything, settings and site included, through
@@ -107,12 +109,16 @@ func TestViewOnlyLogin(t *testing.T) {
 
 	name, password := "viewer-"+c.Site, "livetest-viewer-password-1"
 	mask(password)
-	ui.call(t, http.MethodPost, "cmd/sitemgr", object{
-		"cmd": "create-admin", "name": name, "x_password": password, "email": name + "@example.test",
-		"role": "readonly", "requires_new_password": false,
-	})
 	as := *c
-	as.Username, as.Password, as.APIKey = name, password, ""
+	if c.APIKey == "" {
+		ui.call(t, http.MethodPost, "cmd/sitemgr", object{
+			"cmd": "create-admin", "name": name, "x_password": password, "email": name + "@example.test",
+			"role": "readonly", "requires_new_password": false,
+		})
+		as.Username, as.Password = name, password
+	} else {
+		as.APIKey = viewOnlyKey(t, c, name, password)
+	}
 	viewer := newUI(t, &as)
 	// Proof that the account cannot write.
 	status, raw, err := viewer.send(t.Context(), http.MethodPost, viewer.path("rest/firewallgroup"),
@@ -128,7 +134,8 @@ func TestViewOnlyLogin(t *testing.T) {
 		t.Logf("the view-only account is shown the WLAN passphrase: %t", shown)
 	}
 
-	s.login(name, password)
+	s.C = &as // on a console, login then takes the view-only key
+	s.login(as.Username, as.Password)
 	s.Settle()
 	before := s.Files()
 	s.Take("reconcile")
@@ -143,4 +150,48 @@ func TestViewOnlyLogin(t *testing.T) {
 		t.Errorf("the WLAN's code changed:\n%s", scrub(s.Block(wlanAt)))
 	}
 	s.Clean("after the view-only capture", noise)
+}
+
+// viewOnlyKey returns a view-only console administrator's API key. Only a super
+// administrator can mint one, and Network caches a used key's rights: mint, demote, then use.
+func viewOnlyKey(t *testing.T, c *testkit.Controller, name, password string) string {
+	t.Helper()
+	login := func(username, password string) *UI {
+		as := *c
+		as.Username, as.Password, as.APIKey = username, password, ""
+		u := newUI(t, &as)
+		u.base = c.RootURL // the users API is the console's, not Network's
+		return u
+	}
+	users := func(u *UI, method, path string, body object) object {
+		status, raw, err := u.send(t.Context(), method, "proxy/users/api/v2/"+path, body)
+		var answer struct {
+			CodeS string
+			Data  any
+		}
+		if err == nil {
+			err = json.Unmarshal(raw, &answer)
+		}
+		// Not the body: it can hold the new key.
+		if err != nil || !isOK(status) || answer.CodeS != "SUCCESS" {
+			t.Fatalf("%s %s: HTTP %d %s %v", method, path, status, answer.CodeS, err)
+		}
+		data, _ := answer.Data.(object)
+		return data
+	}
+	owner := login(c.Username, c.Password)
+	id, _ := users(owner, http.MethodPost, "user", object{
+		"first_name": name, "last_name": "viewer", "username": name, "password": password,
+		"role_system_key": "super_administrator",
+	})["unique_id"].(string)
+	key, _ := users(login(name, password), http.MethodPost, "user/"+id+"/keys", object{"name": name})["full_api_key"].(string)
+	if key == "" {
+		t.Fatal("the console minted no API key")
+	}
+	mask(key)
+	readonly := object{"network.management": []string{"readonly"}}
+	users(owner, http.MethodPut, "user/"+id+"/role", object{"role_system_key": "administrator", "permissions": readonly})
+	// Changing the role leaves no permissions at all.
+	users(owner, http.MethodPut, "user/"+id+"/permissions", readonly)
+	return key
 }
