@@ -4,370 +4,176 @@
        width="220">
 </p>
 
-# ubitofu — generate and reconcile UniFi OpenTofu HCL
+# ubitofu
 
-ubitofu turns a live UniFi Network controller into reviewable HCL for the
-`oddparts/unifi` provider, a fork of `ubiquiti-community/unifi`. An administrator can make changes in the
-UniFi web UI or mobile app, while an infrastructure repository can make other
-changes in HCL. ubitofu captures independent controller changes and blocks when
-the controller and HCL changed the same comparable value differently.
+ubitofu writes your live UniFi network out as OpenTofu code, and keeps that code
+up to date when someone changes the network in the UniFi UI or phone app.
 
-The tool is deliberately plan-only. It reads the controller, OpenTofu plans,
-and the local module, then writes HCL and structured results. It never writes
-the controller, runs `tofu apply`, changes state, manages Git, or owns CI and
-deployment policy.
+It is for people who run one or a few UniFi sites, keep them in git, and still
+want to click. A change made in the UI becomes an edit to your `.tf` files that
+you can review, instead of drift that the next apply undoes.
 
-## Installation
+ubitofu only reads from the controller. It never runs `tofu apply`, never
+changes state and never touches git. It is one program with no runtime to
+install, for Linux and macOS.
 
-```console
-pip install ubitofu
-```
+**New here?** [Try it on a throwaway controller](docs/trial.md) in fifteen
+minutes, then [adopt your own network](docs/adopting.md).
 
-ubitofu supports the CPython versions its `requires-python` allows (PyPI shows
-them), on macOS and Linux. Windows is unsupported. The tested OpenTofu line is 1.12.x.
+## How it works
 
-Both entry points expose the same commands:
+ubitofu compares three things: your code, what OpenTofu last applied, and what
+the controller has now.
 
-```console
-ubitofu --help
-python -m ubitofu --help
-```
+| What changed | What ubitofu does |
+| --- | --- |
+| Only the controller | Writes the new value into your code |
+| Only your code | Leaves it alone for your next apply |
+| Both, to the same value | Nothing |
+| Both, to different values | Leaves that object alone and shows you both values |
+| An object was deleted in UniFi | Removes it from your code |
+| An object is new in UniFi | Adds it to your code, with an `import` block |
+| A setting your code does not mention | Tells you, and leaves the code alone |
 
-## Configuration
+One object that needs you does not hold up the others.
 
-Every command takes `--config`. A UniFi OS controller using an environment
-variable for its API key can use:
+## Install
 
-```toml
-controller_url = "https://controller.example.test"
-site = "default"
-api_key_source = "env"
-api_key_ref = "UNIFI_API_KEY"
-workdir = "./network"
-```
-
-TLS certificate verification is enabled by default. To trust a private CA,
-keep verification enabled and name its bundle:
-
-```toml
-verify_tls = true
-ca_bundle = "/etc/ssl/private-controller-ca.pem"
-```
-
-Disabling verification is an explicit local configuration choice. A custom CA
-cannot be combined with disabled verification.
-
-Self-hosted classic controllers use cookie login:
-
-```toml
-controller_url = "https://controller.example.test"
-site = "default"
-workdir = "./network"
-dialect = "classic"
-username = "admin"
-password_source = "env"
-password_ref = "UNIFI_PASSWORD"
-```
-
-Credential sources may be `env` or `op`. With `op`, set `op_vault` and use a
-1Password reference for the corresponding `*_ref` setting.
-
-## Start a new module: `init` and `doctor`
-
-These two commands are in the Go ubitofu, which is not released yet.
-
-`init` writes `providers.tf`, `ubitofu.toml` and `.gitignore` into an empty
-directory. It never overwrites a file and never takes a secret: a credential is
-named by an environment variable or a 1Password `op://` reference.
+The program described here is not released yet. Build it with the Go version in
+[`go.mod`](go.mod) or later:
 
 ```console
-ubitofu init --dir network --url https://controller.example.test
+git clone https://github.com/oddparts/ubitofu.git
+cd ubitofu
+go install ./cmd/ubitofu
+```
+
+You also need [OpenTofu](https://opentofu.org/docs/intro/install/).
+`ubitofu doctor` says so if yours is too old.
+
+`pip install ubitofu` gives you the 0.11 releases, an earlier Python program
+with other commands. It has
+[its own README](https://github.com/oddparts/ubitofu/blob/v0.11.5/README.md),
+and is the one to use to follow the change of object IDs in an upgrade from
+UniFi Network 10 to 11.
+
+## Start with an existing network
+
+Read [the adoption guide](docs/adopting.md) first if people depend on the
+network. In short:
+
+```console
+ubitofu init --dir network --url https://unifi.example.com
 cd network
-export UNIFI_API_KEY=...   # the provider reads it, and so does ubitofu
+export UNIFI_API_KEY=...
 tofu init
 ubitofu doctor
 ubitofu generate
 ```
 
-A controller without API keys takes `--username NAME`, with the password in
-`UNIFI_PASSWORD` and the provider also reading `UNIFI_USERNAME`. `--site` picks
-a site other than `default`, `--api-key-ref` and `--password-ref` name another
-variable or an `op://` reference, and `--insecure` accepts a self-signed
-certificate. With an `op://` reference, `providers.tf` says how to give the
-provider the same credential through `op run`.
+- `init` writes `providers.tf`, `ubitofu.toml` and a `.gitignore` into an empty
+  directory.
+- `doctor` checks the configuration, OpenTofu, the provider, the connection and
+  the login, and gives one fix for each thing that is wrong.
+- `generate` writes everything it finds into `reconciled_new.tf`. Each object
+  gets a `resource` block and an `import` block.
 
-`doctor` checks the config, the OpenTofu version, write access to the working
-directory, the provider version in the lock file, what `tofu plan` needs for the
-provider, then TLS and reachability, login, and that the login can list every
-collection ubitofu reads. It only reads from UniFi, never prints a secret, and
-prints one fix for each failure. It exits 0 when every check passes, 1 when one
-fails and 2 on a usage or config error.
+Then run `tofu plan`. It should import the objects and change nothing, except to
+set a WiFi passphrase that the code reads from a variable. After `tofu apply`
+they are in state.
 
-To capture UI changes on a schedule and propose them as pull requests, use the
-[capture workflow](docs/capture.md).
+## Pick up changes made in the UI
 
-## Command surface
+```console
+ubitofu reconcile --dry-run   # show what would change
+ubitofu reconcile             # write it
+git diff
+```
 
-Version 0.10 exposes nine operations:
+Commit the result before the next `tofu apply`, together with
+`ubitofu.base.json`, where ubitofu remembers what it has captured.
+
+To run this every hour and get pull requests, use
+[the capture workflow](docs/capture.md) for GitHub and Forgejo Actions.
+
+## What it cannot capture
+
+ubitofu lists what it did not capture in `COVERAGE.md`, next to your code: types
+and settings the provider does not manage, and anything it could not read. "In
+sync" only ever means the part it covers.
+
+It never writes a secret to a file. A new WiFi network's passphrase becomes a
+variable, and ubitofu names the variable you have to set. If your key is not
+allowed to see the passphrase, ubitofu leaves it out and says so.
+
+If a run finds five or more deletions, or every object of one type deleted, it
+removes none of them. Name the ones that are right with
+`--allow-delete ADDRESS`, or raise `deletion_limit` in `ubitofu.toml`.
+
+## Commands
 
 ```text
+ubitofu init --url URL [--dir DIR]
+ubitofu doctor
 ubitofu generate
-ubitofu reconcile
-ubitofu reconcile --dry-run
-ubitofu rekey
-ubitofu rekey --write
-ubitofu check --plan PLAN
-ubitofu inspect
-ubitofu health snapshot
-ubitofu health compare --before RECEIPT
+ubitofu reconcile [--dry-run] [--detailed-exitcode] [--allow-delete ADDRESS]...
 ```
 
-Pass `--config CONFIG` to each operation. `--format human|json` selects output,
-and `--output PATH` writes it to a private file instead of standard output.
+`ubitofu COMMAND --help` lists the flags. `--format json` gives a report for
+scripts, and `--output FILE` writes the report to a file.
 
-### Generate an initial module
-
-Configure the object in the UniFi UI or mobile app first, initialize the
-OpenTofu root, then run:
-
-```console
-ubitofu generate --config config.toml
-```
-
-Generation asks OpenTofu for provider-shaped configuration and commits one
-validated candidate set. It writes ubitofu-owned resources, import blocks,
-sensitive variable declarations, and `COVERAGE.md`. Existing operator content
-or ambiguous ownership blocks the whole operation rather than being replaced.
-
-Do not run another OpenTofu process, Git automation, or a file watcher against
-the same root while generation is active. OpenTofu requires a short-lived
-import scaffold in the root during initial generation. ubitofu removes the
-exact scaffold before it interprets plan output and recovers only residue it
-can identify exactly.
-
-### Reconcile UI and HCL changes
-
-Preview controller changes without writing HCL:
-
-```console
-ubitofu reconcile --dry-run --config config.toml
-```
-
-`--dry-run` is a first-class safety interface. It collects the same snapshot
-and computes the same decisions, candidate bytes, changed paths, and candidate
-digests as a wet reconcile given equivalent inputs. It does not start an HCL
-transaction, clean old transaction residue, or normalize existing recovery
-metadata before reporting that residue.
-
-Review the decisions and proposed paths, then run the wet command against the
-same intended inputs:
-
-```console
-ubitofu reconcile --config config.toml
-```
-
-The planner compares the last managed value, evaluated HCL intent, and the live
-controller value. Its rules are:
-
-- a controller-only change is captured in HCL
-- an HCL-only change is preserved
-- identical changes on both sides are treated as converged
-- different changes to the same comparable value block every write
-- independent changes merge in one candidate set.
-
-Blocking output names the affected OpenTofu address, owned source file where
-known, and exact attribute paths without printing either side's values. If a
-generated resource is deleted in the controller, ubitofu removes its exact
-native import and resource blocks together. Any other reference, JSON import,
-or ambiguous import ownership blocks the deletion.
-
-Nested values are merged only where the public manifest defines a stable
-element identity. Other complex values are atomic. A non-literal HCL expression
-whose source ownership cannot be proved produces typed
-`source_ownership_ambiguous` attention. JSON HCL files (`.tf.json` and
-`.tofu.json`) are indexed but read-only in 0.10, so a required JSON edit blocks.
-
-Source files must be regular files owned by the worktree owner. Unsupported
-ACLs, extended attributes, file flags, symlinks, stale identities, and unsafe
-paths fail closed. Diagnostics name the affected relative path and the metadata
-fact when the operating system makes it available.
-
-### Follow the Network 11 id re-key
-
-UniFi Network 11 (11.0.83 and later) replaces every object id with a UUID.
-After the upgrade, state, import blocks, and literal ids in HCL still hold the
-old ids. Preview the migration first:
-
-```console
-ubitofu rekey --config config.toml
-```
-
-Install the provider release that supports Network 11 before running it.
-`rekey` reads state with `tofu state pull`, so state an older release wrote
-does not have to be upgraded first.
-
-`rekey` plans with refresh and maps each old id to its new one. The provider
-re-homes most objects itself, which the plan reports as drift whose `id`
-changed. It refuses an object it cannot re-home to exactly one object, such
-as a firewall policy, with a stale-id error. ubitofu then plans around the
-refused addresses and matches each one, and each object the controller
-deleted and recreated, to one controller object by its natural key. A
-firewall policy matches on its name, both zones, and its index, and a
-WireGuard peer on its public key within its server. A match must be unique
-on both sides. Anything ambiguous exits 3 and nothing is written.
-
-The plan around the refused addresses runs in a private copy of the module
-under `.ubitofu`, against a local copy of state without the refused objects.
-OpenTofu cannot render a plan that skips an object stored under an older
-provider's schema version, so the copy leaves them out. It installs the
-providers the workdir already installed, never downloads one, and never
-touches the real backend. It is deleted when `rekey` finishes or fails.
-
-Objects the module does not manage, such as the built-in firewall zones, move
-too, and committed HCL may hold their old ids as literals. ubitofu learns
-where they went from the objects it does know: a reference attribute that
-held one id before the re-key and another after it pairs the two. A policy
-whose zones nobody maps still matches on its name and index when those are
-unique, and the zones it held teach their new ids to the next policy. A
-learned id becomes a data lookup by name where the provider serves one, else
-the new literal id. An old id learned two ways blocks.
-
-The receipt lists every mapping and where it came from, every learned id and
-the attribute it came from, every rewrite, every id left literal and why,
-and the commands that finish the job. When it is clean, write the HCL:
-
-```console
-ubitofu rekey --write --config config.toml
-```
-
-Import blocks take the new ids, and literal ids become references to their
-own resources, such as `unifi_network.iot.id`. Where a reference would form a
-cycle or the attribute cannot hold one, the new id is written as a literal.
-ubitofu never changes state, so run the listed commands yourself, in order:
-
-```console
-tofu state rm ADDRESS        # each refused object
-tofu import ADDRESS NEW_ID   # each refused object
-tofu apply -refresh-only
-tofu plan
-```
-
-The last plan must report no changes. Run `rekey` again afterwards: it should
-find nothing to map. Objects that depend on a refused one are not planned
-until it is imported again, so the receipt names them and a second run picks
-them up. The `rekey` receipt is the one receipt that names object ids: the
-import commands need them, and committed HCL already holds them.
-
-### Check a saved plan
-
-Create a private saved plan, then check that exact file immediately before an
-external workflow applies it:
-
-```console
-tofu plan -out=network.tfplan
-ubitofu check --plan network.tfplan --config config.toml \
-  --format json --output check-receipt.json
-```
-
-`check` never creates a replacement plan and never writes HCL. It compares the
-plan-time controller view with one fresh controller collection and reports a
-digest for the supplied plan. The caller remains responsible for backing up
-state, verifying that digest again, applying the same file, and removing the
-private artifacts.
-
-Without a controller revision token, a value can still change after its
-endpoint was read. Secret-bearing resources have an additional limitation:
-`secret_freshness_unverified` warns that ubitofu could not revalidate a
-post-plan UI secret edit. The warning exits 0 and does not make overwriting that
-secret safe. The external apply workflow must decide whether to continue.
-
-### Inspect coverage and compare health
-
-`inspect` reports controller/provider coverage without writing HCL:
-
-```console
-ubitofu inspect --config config.toml
-```
-
-Health commands capture a private baseline and compare a later observation:
-
-```console
-ubitofu health snapshot --config config.toml \
-  --format json --output before-health.json
-ubitofu health compare --before before-health.json --config config.toml
-```
-
-A new degradation, a newly unknown state, a missing subsystem, or an unavailable
-baseline blocks. An unchanged unknown baseline is advisory.
-
-## Results and exit codes
-
-Human and JSON output are projections of the same typed outcome. Human preview
-output lists decisions and changed relative paths. JSON preview output carries
-the same sorted paths and candidate digests without HCL or secret values.
-
-`--output PATH` creates or atomically replaces an owner-owned regular file at
-mode `0600`. It refuses source HCL, `COVERAGE.md`, `.ubitofu` control data, the
-generation scaffold, the selected config, and the command's saved-plan or
-health-baseline input.
-
-Every command uses the same exit scheme:
-
-| Code | Meaning |
+| Exit code | Meaning |
 | ---: | --- |
-| 0 | success, allowed plan, or advisory warning |
-| 1 | operational failure |
-| 2 | command-line usage or configuration error |
-| 3 | valid blocking outcome: conflict, unsafe plan, or health degradation |
+| 0 | Done |
+| 1 | Something failed: the controller, OpenTofu, the disk, or a `doctor` check |
+| 2 | Wrong usage or configuration |
+| 3 | Something needs you. Other objects may have been captured. |
+| 4 | Changes are waiting and nothing needs you. Only with `--dry-run --detailed-exitcode`. |
 
-Exit 0 does not mean HCL changed. An external workflow should inspect the
-result and the ordinary source diff. Exit 3 is a valid, fully reported outcome,
-not a transport or parser failure.
+## Configuration
 
-## Secrets
+`ubitofu init` writes `ubitofu.toml`. Run ubitofu in the directory that holds
+it, or name it with `--config`.
 
-ubitofu never captures a secret value from the controller into HCL, output, a
-receipt, or a digest. Explicit top-level secret rules render sensitive
-`var.<name>` references. Provider-declared nested sensitive or write-only values
-are suppressed and covered by lifecycle ignore policy rather than emitted.
+| Key | Meaning |
+| --- | --- |
+| `controller_url` | The controller's address, `https://HOST` |
+| `site` | The site's name in the controller's URL, usually `default` |
+| `api_key_source`, `api_key_ref` | `"env"` and the name of a variable, or `"op"` and a 1Password `op://` reference |
+| `dialect`, `username`, `password_source`, `password_ref` | For a standalone controller, which has no API keys: `"classic"` and a login |
+| `verify_tls`, `ca_bundle` | Turn off certificate checks, or name the CA file to trust |
+| `workdir` | The OpenTofu module, if it is not in the current directory |
+| `deletion_limit` | How many deletions in one run need your word |
 
-Secret decisions retain only the path and a typed fact:
+The provider does not read this file. `init` leaves a comment in `providers.tf`
+that says which variables it needs.
 
-- an HCL-only secret rotation remains allowed
-- a detectable controller-only secret change blocks because it cannot be
-  captured
-- different detectable changes on both sides block as a secret conflict
-- equal detectable changes converge
-- an unavailable or write-only value is reported as noncomparable.
+## Versions
 
-Supply variable values through a secret manager, `TF_VAR_*`, or another
-OpenTofu mechanism outside this repository.
+ubitofu works with the [oddparts/unifi provider][provider] and says which
+version it wants when yours is too old.
+[This table](https://oddparts.dev/unifi#compatibility) lists the UniFi Network
+and provider versions each release is tested with. ubitofu warns when your
+controller runs another one.
 
-## Product boundary
+## Coding agents
 
-ubitofu owns controller discovery, provider-aware generation, three-way
-reconciliation, structural HCL edits, saved-plan safety decisions, health
-interpretation, and human or JSON results.
+[`.claude/skills/unifi-tofu-reconcile-workflow`](.claude/skills/unifi-tofu-reconcile-workflow/SKILL.md)
+teaches an agent to capture the network before and after it changes anything.
+Copy the directory into `.claude/skills/` of your network's repository.
 
-It does not own controller writes, OpenTofu apply, state mutation or backup,
-deployment credentials, Git commits and pull requests, CI-vendor behavior,
-scheduling, or notifications. Those stay in small external tools and workflows.
+## Related projects
 
-## Development and testing
+- [terraform-provider-unifi][provider], which applies the code
+- [go-unifi](https://github.com/oddparts/go-unifi), the Go client under both
+- [unifi-containers](https://github.com/oddparts/unifi-containers) and
+  [unifi-emu](https://github.com/oddparts/unifi-emu), the controllers and
+  devices it is tested with
 
-See [docs/testing.md](docs/testing.md) for supported runtimes, local checks,
-controller scenarios, package verification, and the server-only mutation gate.
-
-## Claude Code workflow skill
-
-The repo includes `.claude/skills/unifi-tofu-reconcile-workflow/` for work on a
-UniFi infrastructure repository. It teaches the UI/mobile and HCL coexistence
-workflow, including mandatory dry-run review before wet reconcile.
-
-`pip install ubitofu` does not install the skill. Copy the directory into the
-consumer repository's `.claude/skills/` directory and commit it there, or copy
-it into `~/.claude/skills/` for personal use.
+[docs/testing.md](docs/testing.md) covers development.
 
 ## License
 
 Licensed under GPL-3.0-or-later — see [LICENSE](LICENSE).
+
+[provider]: https://github.com/oddparts/terraform-provider-unifi
