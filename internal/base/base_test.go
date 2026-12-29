@@ -186,6 +186,15 @@ func TestUnknownStateIsNotApplied(t *testing.T) {
 	}
 }
 
+// Applied, but the entry is still in the file: a later code change is no conflict.
+func TestAppliedEntryIsSpent(t *testing.T) {
+	f := &File{}
+	f.Record("a.b", "p", str("A"), str("B"))
+	if from, conflict := f.Base("a.b", "p", str("C"), str("B"), str("B")); conflict || !value.Equal(from, str("B")) {
+		t.Errorf("base %v, conflict %t", from, conflict)
+	}
+}
+
 func TestRevertLeavesNoEntry(t *testing.T) {
 	f := &File{}
 	f.Record("a.b", "p", str("A"), str("B"))
