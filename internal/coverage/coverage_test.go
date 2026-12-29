@@ -92,7 +92,7 @@ func TestBuckets(t *testing.T) {
 	extra["v2/api/site/{site}/qos-rules"] = records(`{"name":"q"}`, `{"name":"d","attr_hidden_id":"d"}`)
 
 	inv.Extra = extra
-	r := New(inv, wire)
+	r := New(inv, wire, nil)
 	check(t, "gaps", r.Gaps,
 		"endpoint rest/x: holds objects no resource type models",
 		"endpoint v2/api/site/{site}/qos-rules: QoS rules have no provider resource",
@@ -132,7 +132,7 @@ func TestBuckets(t *testing.T) {
 func TestNothingReadIsNotChecked(t *testing.T) {
 	r := New(controller.Inventory{Records: []controller.Record{
 		record("unifi_setting", `[{"key":"mdns","mode":"all"}]`),
-	}}, nil)
+	}}, nil, nil)
 	if len(r.NotChecked) != len(Endpoints())+1 || len(r.Gaps) != 0 {
 		t.Errorf("gaps %q, not checked %q", lines(r.Gaps), lines(r.NotChecked))
 	}
@@ -155,7 +155,7 @@ func TestNoUserData(t *testing.T) {
 		"rest/channelplan":  records(`{"name":"canary","canary":"canary"}`, `"canary"`),
 		"rest/hotspot2conf": {Err: errors.New(c)},
 	}
-	md := string(New(inv, wire).Markdown())
+	md := string(New(inv, wire, nil).Markdown())
 	for _, leak := range []string{c, "64b0c0ffee", "aa:bb", "10.0.0"} {
 		if strings.Contains(md, leak) {
 			t.Errorf("%q is in the report:\n%s", leak, md)
@@ -195,9 +195,24 @@ None.
 	first, second := record("unifi_wlan", `{"b":1}`), record("unifi_wlan", `{"a":1}`)
 	for _, order := range [][]controller.Record{{first, second}, {second, first, second}} {
 		inv := controller.Inventory{Records: order, Extra: allRead()}
-		got := string(New(inv, Wire{"unifi_wlan": {"name"}}).Markdown())
+		got := string(New(inv, Wire{"unifi_wlan": {"name"}}, nil).Markdown())
 		if got != want {
 			t.Errorf("got:\n%s", got)
 		}
 	}
+}
+
+// A field the provider only reads is not managed, and says so.
+func TestReadOnly(t *testing.T) {
+	inv := controller.Inventory{
+		Records: []controller.Record{record("unifi_wlan",
+			`{"name":"n","hits":1,"cloud":{"a":1,"b":2},"peer":{"ip":"i","iid":"x"}}`)},
+		Extra: allRead(),
+	}
+	got := New(inv, Wire{"unifi_wlan": {"name", "peer.ip"}},
+		Wire{"unifi_wlan": {"name", "hits", "cloud", "cloud.a", "cloud.b", "peer.iid"}})
+	const reads = ": the provider reads it but cannot set it"
+	check(t, "accepted", got.Accepted,
+		"field unifi_wlan cloud"+reads, "field unifi_wlan hits"+reads, "field unifi_wlan peer.iid"+reads)
+	check(t, "gaps", got.Gaps)
 }

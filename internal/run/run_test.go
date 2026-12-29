@@ -679,6 +679,18 @@ func TestCoverageFailuresDoNotStopTheRun(t *testing.T) {
 	}
 }
 
+// The fields checked are those of the provider the module has installed.
+func TestCoverageUsesTheProviderSchema(t *testing.T) {
+	s := lab(t)
+	s.api.records["rest/firewallgroup"][0]["new_flag"] = true
+	rep := run(t, s.options())
+	md := s.read("COVERAGE.md")
+	if rep.Err != nil || !strings.Contains(md, "field unifi_firewall_group new_flag: the provider does not map it") ||
+		strings.Contains(md, "field unifi_firewall_group name") || strings.Contains(md, "unifi_firewall_group: no map") {
+		t.Errorf("%v\n%s", rep.Err, md)
+	}
+}
+
 func TestSomeoneElsesCoverageFileStays(t *testing.T) {
 	s := lab(t)
 	s.put("COVERAGE.md", "our notes\n")

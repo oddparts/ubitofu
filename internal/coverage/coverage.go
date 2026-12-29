@@ -18,7 +18,7 @@ import (
 	"oddparts.dev/ubitofu/internal/policy"
 )
 
-// Wire is, per resource type, the dotted record paths the provider maps, without
+// Wire is, per resource type, dotted record paths the provider maps, without
 // list indexes. unifi_setting's paths start with the section key.
 type Wire map[string][]string
 
@@ -73,8 +73,9 @@ func printable(key string) string {
 	return key
 }
 
-// New reports on one read. An Endpoints entry that inv.Extra lacks is not checked.
-func New(inv controller.Inventory, wire Wire) Report {
+// New reports on one read. wire is what the provider can set, readOnly what it
+// only reads. An Endpoints entry that inv.Extra lacks is not checked.
+func New(inv controller.Inventory, wire, readOnly Wire) Report {
 	var r Report
 	for typ := range wire {
 		if _, ok := policy.For(typ); !ok {
@@ -85,7 +86,7 @@ func New(inv controller.Inventory, wire Wire) Report {
 		r.NotServed = append(r.NotServed, Finding{"resource", typ, "the controller does not serve it"})
 	}
 	for _, record := range inv.Records {
-		r.record(record, wire[record.Type])
+		r.record(record, wire[record.Type], readOnly[record.Type])
 	}
 	for endpoint, holds := range endpoints {
 		c, listed := inv.Extra[endpoint]
@@ -129,7 +130,7 @@ func builtIn(fields map[string]any) bool {
 	return fields["attr_no_delete"] == true || hidden != ""
 }
 
-func (r *Report) record(record controller.Record, paths []string) {
+func (r *Report) record(record controller.Record, paths, readOnly []string) {
 	var sections []map[string]any
 	var fields map[string]any
 	var err error
@@ -161,7 +162,7 @@ func (r *Report) record(record controller.Record, paths []string) {
 		return
 	}
 	switch {
-	case len(paths) == 0:
+	case len(paths) == 0 && len(readOnly) == 0:
 		r.NotChecked = append(r.NotChecked, Finding{"field", record.Type, "no map of the provider's fields"})
 	case record.Type == "unifi_device":
 		// A field list from stat/device would change with the device's state.
@@ -169,20 +170,7 @@ func (r *Report) record(record controller.Record, paths []string) {
 			"field", record.Type, record.Endpoint + " mixes settings with live statistics",
 		})
 	default:
-		// covered is true for a mapped path, false for an object with mapped members.
-		covered := map[string]bool{}
-		for _, path := range paths {
-			for i := range len(path) {
-				if path[i] == '.' {
-					covered[path[:i]] = false
-				}
-			}
-		}
-		for _, path := range paths {
-			if _, parent := covered[path]; !parent {
-				covered[path] = true
-			}
-		}
+		covered := coverageOf(paths, readOnly)
 		if sections == nil {
 			r.fields(record.Type+" ", "", fields, covered)
 		}
@@ -192,7 +180,40 @@ func (r *Report) record(record controller.Record, paths []string) {
 	}
 }
 
-func (r *Report) section(fields map[string]any, covered map[string]bool) {
+// How far the provider covers a record path.
+type reach int
+
+const (
+	members reach = iota // an object with mapped members
+	settable
+	readable
+)
+
+func coverageOf(paths, readOnly []string) map[string]reach {
+	covered := map[string]reach{}
+	for _, path := range slices.Concat(paths, readOnly) {
+		for i := range len(path) {
+			if path[i] == '.' {
+				covered[path[:i]] = members
+			}
+		}
+	}
+	for _, path := range paths {
+		if _, parent := covered[path]; !parent {
+			covered[path] = settable
+		}
+	}
+	// A read-only object with nothing settable inside is one line, not many.
+	for _, path := range readOnly {
+		under := func(p string) bool { return p == path || strings.HasPrefix(p, path+".") }
+		if !slices.ContainsFunc(paths, under) {
+			covered[path] = readable
+		}
+	}
+	return covered
+}
+
+func (r *Report) section(fields map[string]any, covered map[string]reach) {
 	key, _ := fields["key"].(string)
 	name := printable(key)
 	body := maps.Clone(fields)
@@ -218,7 +239,7 @@ func (r *Report) section(fields map[string]any, covered map[string]bool) {
 
 // fields walks an object and reports the members the provider does not map. It
 // enters only objects with mapped members, so no other object's keys are printed.
-func (r *Report) fields(typ, prefix string, value any, covered map[string]bool) {
+func (r *Report) fields(typ, prefix string, value any, covered map[string]reach) {
 	switch value := value.(type) {
 	case []any:
 		for _, element := range value {
@@ -230,7 +251,7 @@ func (r *Report) fields(typ, prefix string, value any, covered map[string]bool) 
 				continue
 			}
 			path := prefix + key
-			whole, ok := covered[strings.ReplaceAll(path, "[]", "")]
+			how, ok := covered[strings.ReplaceAll(path, "[]", "")]
 			switch {
 			case !ok:
 				detail := unmapped
@@ -238,8 +259,12 @@ func (r *Report) fields(typ, prefix string, value any, covered map[string]bool) 
 					detail = secret
 				}
 				r.Gaps = append(r.Gaps, Finding{"field", typ + prefix + printable(key), detail})
-			case !whole:
+			case how == members:
 				r.fields(typ, path+".", member, covered)
+			case how == readable:
+				r.Accepted = append(r.Accepted, Finding{
+					"field", typ + prefix + printable(key), "the provider reads it but cannot set it",
+				})
 			}
 		}
 	}

@@ -132,6 +132,21 @@ func TestGolden(t *testing.T) {
 	golden(t, "error.json", indent(t, doc))
 }
 
+// Nothing to do is not "in sync" while something is uncovered.
+func TestSummaryNamesGaps(t *testing.T) {
+	gap := []coverage.Finding{{Kind: "field", Name: "unifi_wlan z"}}
+	for want, r := range map[string]Report{
+		"Nothing to write and nothing needs you.":                                           {},
+		"Nothing to write and nothing needs you in what is covered (1 gap).":                {NotCovered: coverage.Report{Gaps: gap}},
+		"Nothing to write and nothing needs you in what is covered (1 gap, 1 not checked).": {NotCovered: coverage.Report{Gaps: gap, NotChecked: gap}},
+		"Nothing to write and nothing needs you in what is covered (1 not checked).":        {NotCovered: coverage.Report{NotChecked: gap}},
+	} {
+		if first, _, _ := strings.Cut(string(r.Human()), "\n"); first != want {
+			t.Errorf("%q, want %q", first, want)
+		}
+	}
+}
+
 func TestDeterministic(t *testing.T) {
 	human, doc := render(t, sample())
 	r := sample()

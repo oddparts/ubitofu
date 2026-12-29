@@ -57,11 +57,19 @@ func (r Report) summary(items []item) string {
 		verb := map[bool]string{false: "was updated", true: "needs updating"}[r.DryRun || r.Err != nil]
 		parts = append(parts, "ubitofu.base.json "+verb)
 	}
-	switch {
-	case len(parts) > 0:
+	if len(parts) > 0 {
 		return strings.Join(parts, "; ") + "."
-	case len(r.NotCovered.NotChecked) > 0:
-		return "Nothing to write and nothing needs you in what was checked."
+	}
+	// Never read as "in sync" while something in UniFi is out of ubitofu's sight.
+	var unseen []string
+	if n := len(r.NotCovered.Gaps); n > 0 {
+		unseen = append(unseen, count(n, "gap", "gaps"))
+	}
+	if n := len(r.NotCovered.NotChecked); n > 0 {
+		unseen = append(unseen, strconv.Itoa(n)+" not checked")
+	}
+	if len(unseen) > 0 {
+		return "Nothing to write and nothing needs you in what is covered (" + strings.Join(unseen, ", ") + ")."
 	}
 	return "Nothing to write and nothing needs you."
 }

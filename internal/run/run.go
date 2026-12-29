@@ -48,8 +48,7 @@ type Options struct {
 	TofuEnv     []string // nil inherits
 	DryRun      bool
 	AllowDelete []string
-	Wire        coverage.Wire // the provider's fields; nil leaves them unchecked
-	Warn        func(error)   // failures that do not stop the run
+	Warn        func(error) // failures that do not stop the run
 
 	generate bool // set by Generate
 
@@ -212,7 +211,9 @@ func reconcile(ctx context.Context, opts Options, rep *report.Report) error {
 		}
 	}
 
-	out, err := outputs(opts, m, editor, captures, baseRead, coverage.New(inv, opts.Wire), coverageRead, rep)
+	set, readOnly := coverage.Provided(schema)
+	covered := coverage.New(inv, set, readOnly)
+	out, err := outputs(opts, m, editor, captures, baseRead, covered, coverageRead, rep)
 	if err != nil {
 		return err
 	}
