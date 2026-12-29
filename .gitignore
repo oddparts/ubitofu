@@ -35,3 +35,5 @@ docs/superpowers/
 live-artifacts/
 livetest/artifacts/
 /live-src/
+# written by docs/trial.md
+/trial/network/

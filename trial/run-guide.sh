@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Runs every "sh" block of docs/trial.md as written, in one shell, and checks
+# the result before the clean-up. ubitofu, tofu, docker and git are on PATH.
+#   PROVIDER_BIN  an unreleased provider binary to use as the pinned version
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+trap 'docker compose -f trial/compose.yaml down -v >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
+
+if [ -n "${PROVIDER_BIN:-}" ]; then
+  version=$(sed -n 's/.*"provider": "\(.*\)".*/\1/p' internal/compat/compat.json)
+  dir=$work/mirror/registry.terraform.io/oddparts/unifi/$version/$(go env GOOS)_$(go env GOARCH)
+  mkdir -p "$dir"
+  cp "$PROVIDER_BIN" "$dir/terraform-provider-unifi_v$version"
+  cat > "$work/tofu.rc" <<EOF
+provider_installation {
+  filesystem_mirror { path = "$work/mirror" }
+}
+EOF
+  export TF_CLI_CONFIG_FILE=$work/tofu.rc
+fi
+
+blocks() { awk -v part="$1" '/^## 4/ {last=1} /^```/ {on = ($0 == "```sh"); next} on && (part == "clean") == last+0' docs/trial.md; }
+
+{
+  echo 'set -eux'
+  blocks steps
+  cat <<'EOF'
+grep -q '= "Hallway"' reconciled_new.tf
+tofu plan -detailed-exitcode
+EOF
+  blocks clean
+} > "$work/guide.sh"
+# The reader answers "yes"; nobody is here to.
+export TF_CLI_ARGS_apply=-auto-approve
+bash "$work/guide.sh"
+echo "The trial works as documented."

@@ -55,6 +55,11 @@ for example:
   tests/test_reconcile_renderer.py -q
 ```
 
+`trial/run-guide.sh` runs every `sh` block of `docs/trial.md` as written and
+checks what came out. It needs Docker and `ubitofu`, `tofu`, `git` and `go` on the
+path. `PROVIDER_BIN` names a provider binary to use in place of the release. The
+`trial` workflow runs it when the guide or its files change, and every night.
+
 ## Package verification
 
 Build both distribution forms and test installation from the resulting

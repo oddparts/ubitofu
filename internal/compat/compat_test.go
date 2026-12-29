@@ -46,6 +46,21 @@ func TestListMatchesThePins(t *testing.T) {
 	}
 }
 
+// docs/trial.md must start a controller ubitofu does not warn about.
+func TestTrialRunsATestedController(t *testing.T) {
+	l, err := read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := os.ReadFile("../../trial/.env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "UNIFI_NETWORK_VERSION=" + l.networks()[0] + "\n"; !strings.Contains(string(env), want) {
+		t.Errorf("trial/.env does not say %s", want)
+	}
+}
+
 type answers func() (string, error)
 
 func (a answers) Do(_ context.Context, _, path string, _, out any) error {

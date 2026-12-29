@@ -1,0 +1,20 @@
+# A throwaway UniFi controller with three emulated devices adopted into it.
+# docs/trial.md walks through it. .env holds the versions.
+name: unifi-trial
+services:
+  controller:
+    image: ghcr.io/oddparts/unifi-network:${UNIFI_NETWORK_VERSION}-seeded
+    ports:
+      - "127.0.0.1:8443:8443"
+  devices:
+    image: ghcr.io/oddparts/unifi-emu:${UNIFI_EMU_VERSION}
+    depends_on:
+      controller:
+        condition: service_healthy
+    environment:
+      SIM_CONTROLLER: http://controller:8080/inform
+      SIM_MODELS: UXGPRO,USM8P,U7PRO
+      SIM_ADOPT: "1"
+      SIM_ADOPT_URL: https://controller:8443
+      SIM_ADOPT_USERNAME: admin
+      SIM_ADOPT_PASSWORD: unifi-containers-seeded

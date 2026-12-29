@@ -1,0 +1,57 @@
+# Runs the commands of docs/trial.md as a reader would (trial/run-guide.sh).
+name: trial
+
+on:
+  pull_request:
+    paths: [docs/trial.md, "trial/**", .github/workflows/trial.yml]
+  schedule:
+    - cron: "47 3 * * *"
+  workflow_dispatch:
+    inputs:
+      provider_ref:
+        description: terraform-provider-unifi commit, tag or live-src/ branch to build; "release" uses the published one
+        type: string
+        default: main
+      sdk_ref:
+        description: go-unifi commit, tag or live-src/ branch to build the provider against; empty keeps the one it pins
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  PROVIDER_REF: ${{ inputs.provider_ref || 'main' }}
+  SDK_REF: ${{ inputs.sdk_ref }}
+
+jobs:
+  trial:
+    # The GitHub mirror would run the same schedule again.
+    if: github.event_name != 'schedule' || github.server_url != 'https://github.com'
+    runs-on: ${{ vars.CI_DOCKER_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: livetest/go.mod
+      - name: Install OpenTofu
+        run: sudo bash ci/install-tofu.sh
+      - name: Install ubitofu
+        run: |
+          go install ./cmd/ubitofu
+          go env GOPATH | sed 's|$|/bin|' >> "$GITHUB_PATH"
+      - name: Build the unreleased provider
+        if: env.PROVIDER_REF != 'release'
+        run: |
+          set -euo pipefail
+          livetest/fetch-source.sh terraform-provider-unifi "$PROVIDER_REF" live-src/provider
+          cd live-src/provider
+          if [ -n "$SDK_REF" ]; then
+            (cd ../.. && livetest/fetch-source.sh go-unifi "$SDK_REF" live-src/go-unifi)
+            go work init . ../go-unifi
+          fi
+          go build -o "$RUNNER_TEMP/terraform-provider-unifi" .
+          echo "PROVIDER_BIN=$RUNNER_TEMP/terraform-provider-unifi" >> "$GITHUB_ENV"
+      - name: Run the guide
+        run: trial/run-guide.sh
