@@ -118,8 +118,8 @@ func (i *item) word(d merge.Decision, verb string) {
 	case d.Reason == merge.DeletionLimit:
 		i.Message = d.Message
 	case d.Reason == merge.Deleted && d.Kind == merge.Attention:
-		i.Message += " ubitofu never removes this kind of object from the code by itself."
-		i.Next = "If that is right, remove its block and any import block from the code. If not, recreate it in UniFi."
+		i.Message = "UniFi no longer lists this: it was deleted, or ubitofu's login cannot see it. ubitofu never removes this kind of object from the code by itself."
+		i.Next = "If it was deleted, remove its block and any import block from the code, or recreate it in UniFi. If not, use a login that can see it."
 	case d.ImportID != "" && d.Kind == merge.Attention:
 		i.Message = "A new object in UniFi may be a managed one under a new id, so it was not added."
 		i.Next = "See the items for the missing objects of this type."

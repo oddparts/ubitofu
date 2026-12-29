@@ -22,8 +22,8 @@ Needs you (9):
       Code had: "p". UniFi has: "q".
       To do: Make the code match UniFi by hand, or change it back in UniFi, then run again.
   unifi_setting.site
-    Deleted in UniFi. ubitofu never removes this kind of object from the code by itself.
-      To do: If that is right, remove its block and any import block from the code. If not, recreate it in UniFi.
+    UniFi no longer lists this: it was deleted, or ubitofu's login cannot see it. ubitofu never removes this kind of object from the code by itself.
+      To do: If it was deleted, remove its block and any import block from the code, or recreate it in UniFi. If not, use a login that can see it.
   unifi_wlan.gone
     not deleted: 5 objects were deleted in UniFi, which is at or over the limit of 5. If that is right, rerun with --allow-delete unifi_wlan.gone.
       To do: If the deletion is wrong, recreate the object in UniFi.
