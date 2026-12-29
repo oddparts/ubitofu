@@ -69,3 +69,10 @@ def test_workflows_install_the_opentofu_the_forge_tests() -> None:
 
     assert installed
     assert {v.removeprefix("v") for v in installed} == {pinned}
+
+
+def test_the_release_workflow_pins_actions_to_commits() -> None:
+    actions = re.findall(r"uses: (\S+)", (REPOSITORY / ".github/workflows/release.yml").read_text())
+
+    assert actions
+    assert [a for a in actions if not re.search(r"@[0-9a-f]{40}$", a)] == []
