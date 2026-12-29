@@ -103,6 +103,9 @@ collection ubitofu reads. It only reads from UniFi, never prints a secret, and
 prints one fix for each failure. It exits 0 when every check passes, 1 when one
 fails and 2 on a usage or config error.
 
+To capture UI changes on a schedule and propose them as pull requests, use the
+[capture workflow](docs/capture.md).
+
 ## Command surface
 
 Version 0.10 exposes nine operations:

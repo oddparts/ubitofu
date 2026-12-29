@@ -1,0 +1,107 @@
+# The capture-to-merge recipe, for a repository that holds a UniFi module.
+# docs/capture.md has the workflows that call it.
+name: capture
+
+on:
+  workflow_call:
+    inputs:
+      mode:
+        description: "capture, gate (before an apply) or applied (after one)"
+        type: string
+        default: capture
+      directory:
+        description: "The module's directory, where ubitofu.toml is"
+        type: string
+        default: .
+      ubitofu-ref:
+        description: "Commit of ubitofu to build; pin the one the uses: line names"
+        type: string
+        required: true
+      ubitofu-repository:
+        type: string
+        default: https://github.com/oddparts/ubitofu
+      base:
+        description: "Branch captures are proposed to; the default branch when empty"
+        type: string
+        default: ""
+      automerge:
+        description: "Merge captures that need nobody"
+        type: boolean
+        default: false
+      allow-delete:
+        description: "Addresses released from the deletion limit for this run"
+        type: string
+        default: ""
+      apply-outcome:
+        description: "For mode applied: success or failure"
+        type: string
+        default: ""
+      branch-prefix:
+        description: "Give each module of a repository its own"
+        type: string
+        default: ubitofu
+      notify:
+        description: "Shell command run when a person is needed; reads UBITOFU_TITLE, UBITOFU_MESSAGE, UBITOFU_URL"
+        type: string
+        default: ""
+      runs-on:
+        type: string
+        default: ubuntu-latest
+    secrets:
+      env:
+        description: "NAME=value lines for ubitofu and tofu: a view-only UniFi credential, TF_VAR_*, state backend"
+        required: true
+      token:
+        description: "Token for branches and pull requests; the job's own when empty"
+        required: false
+
+jobs:
+  capture:
+    name: ${{ inputs.mode }}
+    # Never for a pull request: a fork's code must not run beside these secrets.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # A capture starts from the base branch; gate and applied judge the commit being applied.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.mode == 'capture' && (inputs.base || github.event.repository.default_branch) || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: "1.27"
+          cache: false
+      - name: Build ubitofu and install OpenTofu
+        env:
+          REPOSITORY: ${{ inputs.ubitofu-repository }}
+          REF: ${{ inputs.ubitofu-ref }}
+        run: |
+          set -euo pipefail
+          src=$(mktemp -d)
+          git -C "$src" init --quiet
+          git -C "$src" fetch --quiet --depth 1 "$REPOSITORY" "$REF"
+          git -C "$src" checkout --quiet FETCH_HEAD
+          mkdir -p "$RUNNER_TEMP/bin"
+          (cd "$src" && CGO_ENABLED=0 go build -ldflags "-X main.version=$REF" -o "$RUNNER_TEMP/bin/" ./cmd/ubitofu ./cmd/ubitofu-capture)
+          if [ "$(id -u)" = 0 ]; then bash "$src/ci/install-tofu.sh"; else sudo bash "$src/ci/install-tofu.sh"; fi
+          echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
+      - name: Run ubitofu-capture
+        working-directory: ${{ inputs.directory }}
+        env:
+          MODE: ${{ inputs.mode }}
+          BASE: ${{ inputs.base || github.event.repository.default_branch }}
+          AUTOMERGE: ${{ inputs.automerge }}
+          ALLOW_DELETE: ${{ inputs.allow-delete }}
+          OUTCOME: ${{ inputs.apply-outcome }}
+          PREFIX: ${{ inputs.branch-prefix }}
+          NOTIFY: ${{ inputs.notify }}
+          UBITOFU_ENV: ${{ secrets.env }}
+          UBITOFU_TOKEN: ${{ secrets.token || github.token }}
+        run: |
+          ubitofu-capture "$MODE" --base "$BASE" --branch-prefix "$PREFIX" --automerge="$AUTOMERGE" \
+            --allow-delete "$ALLOW_DELETE" --outcome "$OUTCOME" --notify "$NOTIFY"

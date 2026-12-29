@@ -1,0 +1,124 @@
+# Capture UniFi changes automatically
+
+`.github/workflows/capture.yml` is a reusable workflow for GitHub and Forgejo
+Actions. On a schedule it runs `ubitofu reconcile`, pushes what was written to a
+branch of its own, opens a pull request with the report in it and, if you turn
+it on, merges the captures that need nobody. It only reads from UniFi and never
+applies. It builds the Go ubitofu, which is not released yet, from the commit
+you name.
+
+## What the repository needs
+
+- The module, with `ubitofu.toml`, a committed `.terraform.lock.hcl`, a remote
+  state backend and a `.gitignore` that covers `.terraform/` and `.ubitofu/`.
+  `ubitofu init` writes most of this.
+- A view-only UniFi account or key.
+- A secret `UNIFI_CAPTURE_ENV` of `NAME=value` lines, one value per line: the
+  UniFi credential, every `TF_VAR_*` the module needs and the state backend's
+  credentials.
+- On GitHub, "Allow GitHub Actions to create and approve pull requests". Pull
+  requests and merges made with the job's own token start no other workflows: if
+  a merge should deploy, pass another token as `token`.
+
+## The capture
+
+```yaml
+name: unifi-capture
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      allow-delete:
+        type: string
+        description: Addresses to release from the deletion limit
+
+# The lock shared with the deploy workflow.
+concurrency:
+  group: unifi
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  capture:
+    uses: oddparts/ubitofu/.github/workflows/capture.yml@COMMIT
+    with:
+      ubitofu-ref: COMMIT
+      directory: network
+      automerge: false
+      allow-delete: ${{ inputs.allow-delete }}
+      notify: curl -sf -d "$UBITOFU_TITLE $UBITOFU_URL" https://ntfy.example.test/unifi
+    secrets:
+      env: ${{ secrets.UNIFI_CAPTURE_ENV }}
+```
+
+On Forgejo, name the workflow by URL and give the job no `runs-on`:
+`uses: https://github.com/oddparts/ubitofu/.github/workflows/capture.yml@COMMIT`.
+
+## The deploy
+
+The deploy workflow takes the same `concurrency` group, asks before it applies
+and reports afterwards. `gate` fails while UniFi holds a change the code does
+not, or anything that needs you.
+
+```yaml
+concurrency:
+  group: unifi
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  gate:
+    uses: oddparts/ubitofu/.github/workflows/capture.yml@COMMIT
+    with: { mode: gate, ubitofu-ref: COMMIT, directory: network }
+    secrets:
+      env: ${{ secrets.UNIFI_CAPTURE_ENV }}
+  apply:
+    needs: gate
+    # your own job that runs tofu apply
+  applied:
+    needs: apply
+    if: always() && needs.apply.result != 'skipped'
+    uses: oddparts/ubitofu/.github/workflows/capture.yml@COMMIT
+    with:
+      mode: applied
+      apply-outcome: ${{ needs.apply.result == 'success' && 'success' || 'failure' }}
+      ubitofu-ref: COMMIT
+      directory: network
+    secrets:
+      env: ${{ secrets.UNIFI_CAPTURE_ENV }}
+```
+
+The lock is only as good as the forge's concurrency groups. GitHub keeps one
+waiting run per group and cancels an older one; add `queue: max` under
+`concurrency` so that a capture cannot cancel a waiting deploy. Forgejo
+documents its groups as best effort.
+
+## When a capture waits for a person
+
+Captures that can merge go to `ubitofu/auto`, the rest to `ubitofu/review`. A
+capture goes to review when:
+
+- the plan after it would do anything the plan before it did not, or would still
+  change a captured setting;
+- a new object needs a secret;
+- it is the first since the controller, the provider or ubitofu changed
+  (`ubitofu.versions.json` records what you last merged);
+- the last apply failed or did not stick, until one succeeds;
+- the controller restarted within the last hour.
+
+Items that need you but wrote nothing, such as a conflict, do not hold up other
+captures; they are listed in the pull request and sent to `notify`. If you
+commit to one of these branches, the recipe stops touching it: merge or delete
+it to let captures continue. Closing a pull request does not reject a change,
+and the next run proposes it again; change it in UniFi or in the code. Merges
+are squash merges, so the repository has to allow them.
+
+To release the deletion limit, run the capture by hand with the addresses in
+`allow-delete`. The release holds while that pull request stays open.
