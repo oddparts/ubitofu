@@ -3,7 +3,7 @@
 # Copyright (C) 2026 James Braid
 """Build the Go release binaries and their SHA256SUMS.
 
-    python3 ci/go_release.py v1.0.0 dist
+    python3 ci/go_release.py vX.Y.Z dist
 
 The same tag, source and Go release give the same bytes in any directory.
 """
@@ -17,13 +17,12 @@ from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 TARGETS = (("linux", "amd64"), ("linux", "arm64"), ("darwin", "amd64"), ("darwin", "arm64"))
-# v0.x tags release the Python package.
-TAG = re.compile(r"v[1-9][0-9]*\.[0-9]+\.[0-9]+")
+TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
 
 
 def build(tag: str, out: Path) -> None:
     if not TAG.fullmatch(tag):
-        raise SystemExit(f"{tag}: Go binaries are released only for vX.Y.Z tags from v1.0.0")
+        raise SystemExit(f"{tag}: not a vX.Y.Z tag")
     out = out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     sums = []

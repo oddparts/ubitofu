@@ -73,25 +73,3 @@ jobs:
             gh release create "$TAG" dist/*.whl dist/*.tar.gz \
               --verify-tag --title "$TAG" --notes-file notes.md
           fi
-
-  # The Go binaries. v0.x tags release the Python package and skip this.
-  go-binaries:
-    if: >-
-      github.server_url == 'https://github.com' &&
-      startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref, 'refs/tags/v0.')
-    needs: github-release
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
-        with:
-          go-version-file: go.mod
-      - name: Build and attach the binaries
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          python3 ci/go_release.py "$TAG" dist
-          gh release upload "$TAG" dist/* --clobber
