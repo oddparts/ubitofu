@@ -120,6 +120,10 @@ it to let captures continue. Closing a pull request does not reject a change,
 and the next run proposes it again; change it in UniFi or in the code. Merges
 are squash merges, so the repository has to allow them.
 
+A type that UniFi fails to list is such an item, and the rest is still captured.
+While it lasts, `gate` refuses to apply, because nobody can tell whether those
+objects have changed.
+
 A run that finds five or more deletions, or every object of one type deleted,
 removes none of them. `deletion_limit = 20` in `ubitofu.toml` changes the five.
 

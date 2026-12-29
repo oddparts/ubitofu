@@ -63,6 +63,9 @@ still captured.
 - **Deletions held.** ubitofu stops at five deletions in one run, or when every
   object of a type is gone. Show the list. Only after the person confirms, run
   again with `--allow-delete ADDRESS` for each one.
+- **A type UniFi failed to list** (`listing_failed`). Everything else was
+  captured. Say that this type was not checked. Do not remove its objects from the
+  code, and run again later.
 - **An edit it could not make**, because the value comes from an expression.
   Edit the code by hand so that it gives UniFi's value, and run again.
 

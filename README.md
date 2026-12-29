@@ -106,6 +106,17 @@ It never writes a secret to a file. A new WiFi network's passphrase becomes a
 variable, and ubitofu names the variable you have to set. If your key is not
 allowed to see the passphrase, ubitofu leaves it out and says so.
 
+If the controller fails to list one type of object, ubitofu captures the others.
+It names the type and the error, removes none of its objects from your code, and
+ends with exit code 3. A controller that cannot be reached, refuses the login or
+cannot list its networks stops the run.
+
+**USG gateways on UniFi Network 10.6:** version 10.6.111 answers 500 to every
+request for the firewall policies once a USG is adopted. ubitofu then captures
+everything except the firewall policies. If your state already has one,
+`tofu plan` fails, and so does ubitofu. We saw this with an emulated USG, not a
+real one.
+
 If a run finds five or more deletions, or every object of one type deleted, it
 removes none of them. Name the ones that are right with
 `--allow-delete ADDRESS`, or raise `deletion_limit` in `ubitofu.toml`.
