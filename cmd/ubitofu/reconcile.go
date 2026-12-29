@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 
+	"oddparts.dev/ubitofu/internal/compat"
 	"oddparts.dev/ubitofu/internal/config"
 	"oddparts.dev/ubitofu/internal/controller"
 	"oddparts.dev/ubitofu/internal/report"
@@ -40,15 +41,23 @@ func (s shell) run(ctx context.Context, cfg config.Config, opts options, command
 		}
 		defer func() { err = errors.Join(err, out.Close()) }()
 	}
+	say := func(err error) { fmt.Fprintln(os.Stderr, "ubitofu:", err) }
 	rep := report.Report{Command: command, DryRun: opts.dryRun}
 	api, notFound, err := s.connect(ctx, &cfg)
 	if err != nil {
 		rep.Err = err
 	} else {
+		version, untested := compat.Controller(ctx, api, cfg.Site)
+		if version != "" {
+			fmt.Fprintln(os.Stderr, "ubitofu: the controller runs UniFi Network", version)
+		}
+		if untested != nil {
+			say(errors.New("warning: " + cfg.Redact(untested.Error())))
+		}
 		rep = do(ctx, reconciler.Options{
 			Config: cfg, Controller: api, NotFound: notFound,
 			DryRun: opts.dryRun, AllowDelete: opts.allowDelete,
-			Warn: func(err error) { fmt.Fprintln(os.Stderr, "ubitofu:", err) },
+			Warn: say,
 		})
 	}
 	return outcomeOf(rep), errors.Join(rep.Err, write(out, rep, opts.format))

@@ -4,6 +4,7 @@
 package livetest
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -18,8 +19,8 @@ import (
 
 const providerSource = "registry.terraform.io/oddparts/unifi"
 
-// line is one controller release the tests run against. Refs are from
-// unifi-containers' pins.json.
+// line is one controller release the tests run against, in the image that
+// internal/compat/compat.json names for it.
 type line struct {
 	opts testkit.Options
 }
@@ -27,14 +28,12 @@ type line struct {
 var lines = map[string]line{
 	// The standalone controller: classic login, and the only one with a simple view-only account.
 	"10": {testkit.Options{
-		Image: "ghcr.io/oddparts/unifi-network:10.6.111-sim@sha256:6aa8dacc2ee2c95a3873cd1fed19c36292ba9ee1a15316e6300832e1fbdbba1f",
 		// The demo fleet never informs, and its gateway would take the site's only slot.
 		Env: map[string]string{"UNIFI_STDOUT": "true", "TZ": "Etc/UTC", "DEMO_NUM_UAP": "0", "DEMO_NUM_UGW": "0", "DEMO_NUM_USW": "0"},
 	}},
 	// Network 11 runs only on UniFi OS: API key.
 	"11": {testkit.Options{
-		Image: "ghcr.io/oddparts/unifi-os-server:11.1.61-uos6.0.24-seeded@sha256:56199c44b76d9f2139602271b013cfd17fdb5cc1b7698e3632a53dc942f0fa50",
-		Env:   map[string]string{"container": "docker"},
+		Env: map[string]string{"container": "docker"},
 	}},
 }
 
@@ -65,6 +64,17 @@ func setup(m *testing.M) (int, error) {
 	l, ok := lines[lineName]
 	if !ok {
 		return 0, errors.New(`UNIFI_LIVE_LINE must be "10" or "11"`)
+	}
+	images, err := os.ReadFile("../internal/compat/compat.json")
+	if err != nil {
+		return 0, err
+	}
+	var tested struct{ Controllers map[string]string }
+	if err := json.Unmarshal(images, &tested); err != nil {
+		return 0, err
+	}
+	if l.opts.Image = tested.Controllers[lineName]; l.opts.Image == "" {
+		return 0, errors.New("compat.json has no image for line " + lineName)
 	}
 	if err := checkoutDirs(); err != nil {
 		return 0, err
