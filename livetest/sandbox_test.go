@@ -463,11 +463,19 @@ func (s *Sandbox) Block(address string) string {
 func (s *Sandbox) SetPassphrase(address, value string) {
 	s.t.Helper()
 	block := s.Block(address)
-	s.codeEdit(block, strings.TrimSuffix(block, "\n}")+"\n  passphrase = var.livetest_passphrase\n}")
+	s.codeEdit(block, withPassphrase(block))
 	s.write("livetest-variables.tf", "variable \"livetest_passphrase\" {\n  type      = string\n  sensitive = true\n}\n")
 	s.Secrets["livetest"] = value
 	s.supply()
 	s.Apply()
+}
+
+var writeOnlyPassphrase = regexp.MustCompile(`(?m)^ *passphrase_wo(_version)? *=.*\n`)
+
+// withPassphrase swaps the write-only arguments for passphrase: the provider refuses both.
+func withPassphrase(block string) string {
+	block = writeOnlyPassphrase.ReplaceAllString(block, "")
+	return strings.TrimSuffix(block, "\n}") + "\n  passphrase = var.livetest_passphrase\n}"
 }
 
 // codeEdit replaces from with to in whichever file holds it.

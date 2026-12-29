@@ -22,3 +22,11 @@ func TestSameKnown(t *testing.T) {
 		}
 	}
 }
+
+func TestWithPassphraseDropsTheWriteOnlyForm(t *testing.T) {
+	block := "resource \"unifi_wlan\" \"lab\" {\n  name = \"lab\"\n  passphrase_wo         = var.wlan_lab_psk\n  passphrase_wo_version = 1\n  site = \"default\"\n}"
+	want := "resource \"unifi_wlan\" \"lab\" {\n  name = \"lab\"\n  site = \"default\"\n  passphrase = var.livetest_passphrase\n}"
+	if got := withPassphrase(block); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
