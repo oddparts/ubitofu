@@ -147,6 +147,11 @@ for the device tests. `UNIFI_LIVE_LINE` is `10` or `11`:
 cd livetest && UNIFI_LIVE_LINE=10 go test -count=1 -v -timeout 85m ./...
 ```
 
+If Docker itself runs in a container, lift that container's process limit
+(`podman run --pids-limit=-1`). Podman allows 2048 by default, and the Network 11
+line needs up to 2800: the Network application then dies and every request gets
+HTTP 502.
+
 To test unreleased changes together, point `UNIFI_LIVE_PROVIDER_DIR` at a
 checkout of terraform-provider-unifi, and `UNIFI_LIVE_SDK_DIR` at one of go-unifi
 to build both the provider and ubitofu against it. The provider gets the version
