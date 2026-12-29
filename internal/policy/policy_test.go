@@ -5,67 +5,29 @@ package policy
 
 import (
 	"encoding/json"
-	"maps"
-	"os"
 	"slices"
 	"strings"
 	"testing"
+
+	"oddparts.dev/terraform-provider-unifi/surface"
 )
 
-// testdata/surface.json is the provider's surface.Resources at commit
-// 56891909, cut to top-level attribute paths and element keys.
+// A resource the provider gains needs a decision here, and what the table names
+// has to exist.
 func TestAgainstProviderSurface(t *testing.T) {
-	src, err := os.ReadFile("testdata/surface.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var resources []struct {
-		Type        string              `json:"type"`
-		Endpoint    string              `json:"endpoint"`
-		Match       map[string][]string `json:"match"`
-		ImportID    string              `json:"import_id"`
-		Attributes  []string            `json:"attributes"`
-		ElementKeys map[string]string   `json:"element_keys"`
-	}
-	if err := json.Unmarshal(src, &resources); err != nil {
-		t.Fatal(err)
-	}
-	// surface matches on purpose alone, which also takes VPN types the provider
-	// does not model.
-	differs := map[string]map[string][]string{
-		"unifi_site_to_site_vpn": {"purpose": {"site-vpn"}, "vpn_type": {"ipsec-vpn"}},
-	}
 	var types []string
-	for _, r := range resources {
+	for _, r := range surface.Resources {
 		types = append(types, r.Type)
-		p, ok := For(r.Type)
-		if !ok {
-			t.Errorf("%s: no policy", r.Type)
-			continue
-		}
-		match := r.Match
-		if m, ok := differs[r.Type]; ok {
-			if maps.EqualFunc(match, m, slices.Equal) {
-				t.Errorf("%s: surface no longer differs", r.Type)
-			}
-			match = m
-		}
-		if p.Endpoint != r.Endpoint || p.ImportID != r.ImportID || !maps.EqualFunc(p.Match, match, slices.Equal) {
-			t.Errorf("%s: got %s %s %v, surface has %s %s %v",
-				r.Type, p.Endpoint, p.ImportID, p.Match, r.Endpoint, r.ImportID, match)
-		}
-		for _, attr := range slices.Concat(p.Key, p.Backlinks, slices.Collect(maps.Keys(p.ElementKeys))) {
-			if !slices.Contains(r.Attributes, attr) {
+		p, _ := For(r.Type)
+		for _, attr := range slices.Concat(p.Key, p.Backlinks) {
+			if !slices.ContainsFunc(r.Attributes, func(a surface.Attribute) bool { return a.Path == attr }) {
 				t.Errorf("%s: no attribute %s", r.Type, attr)
 			}
-		}
-		if len(p.ElementKeys)+len(r.ElementKeys) > 0 && !maps.Equal(p.ElementKeys, r.ElementKeys) {
-			t.Errorf("%s: element keys %v, surface has %v", r.Type, p.ElementKeys, r.ElementKeys)
 		}
 	}
 	slices.Sort(types)
 	if !slices.Equal(types, Types()) {
-		t.Errorf("types with a policy %v, in surface %v", Types(), types)
+		t.Errorf("types with a policy %v, in the provider %v", Types(), types)
 	}
 }
 

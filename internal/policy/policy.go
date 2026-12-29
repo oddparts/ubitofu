@@ -10,6 +10,9 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
+
+	"oddparts.dev/terraform-provider-unifi/surface"
 )
 
 // Adoption says who may write an unmanaged object into code.
@@ -84,12 +87,19 @@ func (p Policy) Adoptable(record map[string]any) bool {
 // For returns the rules of a resource type.
 func For(typ string) (Policy, bool) {
 	p, ok := table[typ]
-	if !ok {
+	resource := resources()[typ]
+	if !ok || resource.Type == "" {
 		return Policy{}, false
 	}
-	p.Type = typ
-	if p.ImportID == "" {
-		p.ImportID = "{id}"
+	p.Type, p.Endpoint, p.ImportID = typ, resource.Endpoint, resource.ImportID
+	if p.Match == nil {
+		p.Match = resource.Match
+	}
+	p.ElementKeys = map[string]string{}
+	for _, a := range resource.Attributes {
+		if a.ElementKey != "" && !strings.Contains(a.Path, ".") {
+			p.ElementKeys[a.Path] = a.ElementKey
+		}
 	}
 	if p.Key == nil {
 		p.Key = []string{"name"}
@@ -97,17 +107,16 @@ func For(typ string) (Policy, bool) {
 	return p, true
 }
 
+var resources = sync.OnceValue(func() map[string]surface.Resource {
+	out := map[string]surface.Resource{}
+	for _, r := range surface.Resources {
+		out[r.Type] = r
+	}
+	return out
+})
+
 // Types lists every resource type with rules, sorted.
 func Types() []string { return slices.Sorted(maps.Keys(table)) }
-
-const (
-	networks = "rest/networkconf"
-	v2       = "v2/api/site/{site}/"
-)
-
-func purpose(values ...string) map[string][]string {
-	return map[string][]string{"purpose": values}
-}
 
 // every is the filter of types whose Match, if any, already says it all.
 func every(map[string]any) bool { return true }
@@ -156,70 +165,68 @@ func notMigrated(r map[string]any) bool {
 }
 
 var table = map[string]Policy{
-	"unifi_account":           {Endpoint: "rest/account", Adoption: Never}, // deprecated alias of radius_user
-	"unifi_acl_rule":          {Endpoint: v2 + "acl-rules", filter: notPredefined},
-	"unifi_ap_group":          {Endpoint: v2 + "apgroups"},
-	"unifi_bgp":               {Endpoint: v2 + "bgp/config", ImportID: "{site}", Deletion: Ask, Key: []string{"site"}},
-	"unifi_client":            {Endpoint: "rest/user", ImportID: "{mac}", Key: []string{"mac"}, filter: hasFixedIP},
-	"unifi_client_qos_rate":   {Endpoint: "rest/usergroup"},
-	"unifi_content_filtering": {Endpoint: v2 + "content-filtering"},
+	"unifi_account":           {Adoption: Never}, // deprecated alias of radius_user
+	"unifi_acl_rule":          {filter: notPredefined},
+	"unifi_ap_group":          {},
+	"unifi_bgp":               {Deletion: Ask, Key: []string{"site"}},
+	"unifi_client":            {Key: []string{"mac"}, filter: hasFixedIP},
+	"unifi_client_qos_rate":   {},
+	"unifi_content_filtering": {},
 	"unifi_device": {
-		Endpoint: "stat/device", ImportID: "{mac}", Key: []string{"mac"}, NoCreate: true, filter: is("adopted", true),
-		ElementKeys: map[string]string{"port_override": "index", "radio_table": "name"},
+		Key: []string{"mac"}, NoCreate: true, filter: is("adopted", true),
 	},
-	"unifi_dhcp_option":     {Endpoint: "rest/dhcpoption"},
-	"unifi_dns_record":      {Endpoint: v2 + "static-dns", Key: []string{"name", "record_type"}},
-	"unifi_dpi_app":         {Endpoint: "rest/dpiapp"},
-	"unifi_dpi_group":       {Endpoint: "rest/dpigroup"},
-	"unifi_dynamic_dns":     {Endpoint: "rest/dynamicdns", Key: []string{"host_name"}}, //nolint:misspell // the controller's path
-	"unifi_firewall_group":  {Endpoint: "rest/firewallgroup"},
-	"unifi_firewall_policy": {Endpoint: v2 + "firewall-policies", filter: noAppTarget},
+	"unifi_dhcp_option":     {},
+	"unifi_dns_record":      {Key: []string{"name", "record_type"}},
+	"unifi_dpi_app":         {},
+	"unifi_dpi_group":       {},
+	"unifi_dynamic_dns":     {Key: []string{"host_name"}},
+	"unifi_firewall_group":  {},
+	"unifi_firewall_policy": {filter: noAppTarget},
 	// An order is not an object, so nothing in UniFi shows that one is missing.
 	"unifi_firewall_policy_order": {
-		Endpoint: v2 + "firewall-policies", ImportID: "{source_zone_id}:{destination_zone_id}", Adoption: Never,
-		Key: []string{"source_zone_id", "destination_zone_id"},
+		Adoption: Never,
+		Key:      []string{"source_zone_id", "destination_zone_id"},
 	},
-	"unifi_firewall_rule": {Endpoint: "rest/firewallrule"},
-	"unifi_firewall_zone": {Endpoint: v2 + "firewall/zone", filter: is("default_zone", false)},
+	"unifi_firewall_rule": {},
+	"unifi_firewall_zone": {filter: is("default_zone", false)},
 	"unifi_global_config_network": {
-		Endpoint: v2 + "global/config/network", ImportID: "{site}", Adoption: Never, Deletion: Ask, Key: []string{"site"},
+		Adoption: Never, Deletion: Ask, Key: []string{"site"},
 	},
-	"unifi_hotspot_op":      {Endpoint: "rest/hotspotop"},
-	"unifi_hotspot_package": {Endpoint: "rest/hotspotpackage"},
-	"unifi_nat":             {Endpoint: v2 + "nat", Key: []string{"description"}},
+	"unifi_hotspot_op":      {},
+	"unifi_hotspot_package": {},
+	"unifi_nat":             {Key: []string{"description"}},
 	"unifi_network": {
-		Endpoint: networks, Match: purpose("corporate", "guest", "vlan-only"), filter: every,
+		filter:    every,
 		Backlinks: []string{"firewall_zone_id"},
 	},
-	"unifi_ospf_router":      {Endpoint: v2 + "ospf/router", Key: []string{"router_id"}},
-	"unifi_port_forward":     {Endpoint: "rest/portforward"},
-	"unifi_port_profile":     {Endpoint: "rest/portconf"},
-	"unifi_power_supervisor": {Endpoint: v2 + "power-supervisors", Adoption: Never, Key: []string{"device_mac"}},
-	"unifi_qos_rule":         {Endpoint: v2 + "qos-rules", filter: notPredefined},
-	"unifi_radius_profile":   {Endpoint: "rest/radiusprofile"},
-	"unifi_radius_user":      {Endpoint: "rest/account"},
-	"unifi_schedule_task":    {Endpoint: "rest/scheduletask", filter: upgradesFirmware},
+	"unifi_ospf_router":      {Key: []string{"router_id"}},
+	"unifi_port_forward":     {},
+	"unifi_port_profile":     {},
+	"unifi_power_supervisor": {Adoption: Never, Key: []string{"device_mac"}},
+	"unifi_qos_rule":         {filter: notPredefined},
+	"unifi_radius_profile":   {},
+	"unifi_radius_user":      {},
+	"unifi_schedule_task":    {filter: upgradesFirmware},
 	"unifi_setting": {
-		Endpoint: "get/setting", ImportID: "{site}", Adoption: ByGenerate, Deletion: Ask,
+		Adoption: ByGenerate, Deletion: Ask,
 		Key: []string{"site"}, filter: every,
 	},
-	"unifi_site": {Endpoint: "api/self/sites", Adoption: ByGenerate, Deletion: Ask, filter: every},
+	"unifi_site": {Adoption: ByGenerate, Deletion: Ask, filter: every},
 	"unifi_site_to_site_vpn": {
-		Endpoint: networks, filter: every,
-		Match: map[string][]string{"purpose": {"site-vpn"}, "vpn_type": {"ipsec-vpn"}},
+		filter: every,
+		Match:  map[string][]string{"purpose": {"site-vpn"}, "vpn_type": {"ipsec-vpn"}},
 	},
-	"unifi_static_route":  {Endpoint: "rest/routing"},
-	"unifi_traffic_route": {Endpoint: v2 + "trafficroutes", Key: []string{"description"}},
+	"unifi_static_route":  {},
+	"unifi_traffic_route": {Key: []string{"description"}},
 	"unifi_vpn_client": {
-		Endpoint: networks, filter: every,
-		Match: map[string][]string{"purpose": {"vpn-client"}, "vpn_type": {"wireguard-client"}},
+		filter: every,
 	},
-	"unifi_vpn_server": {Endpoint: networks, Match: purpose("remote-user-vpn"), filter: every},
-	"unifi_wan":        {Endpoint: networks, Match: purpose("wan"), filter: every},
-	"unifi_wan_sla":    {Endpoint: v2 + "wan-slas", filter: notMigrated},
+	"unifi_vpn_server": {filter: every},
+	"unifi_wan":        {filter: every},
+	"unifi_wan_sla":    {filter: notMigrated},
 	"unifi_wireguard_peer": {
-		Endpoint: v2 + "wireguard/{network_id}/users", ImportID: "{network_id}:{id}", Key: []string{"public_key"},
+		Key: []string{"public_key"},
 	},
-	"unifi_wlan":       {Endpoint: "rest/wlanconf"},
-	"unifi_wlan_group": {Endpoint: "rest/wlangroup"},
+	"unifi_wlan":       {},
+	"unifi_wlan_group": {},
 }
