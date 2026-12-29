@@ -22,6 +22,7 @@ import (
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/zclconf/go-cty/cty"
+	"github.com/zclconf/go-cty/cty/gocty"
 )
 
 // Config is the loaded and validated configuration.
@@ -37,6 +38,7 @@ type Config struct {
 	PasswordRef    string
 	VerifyTLS      bool
 	CABundle       string
+	DeletionLimit  int // 0 leaves the default
 
 	// Set only when the matching source is "env"; an "op" ref is read at use.
 	APIKey   Secret
@@ -91,6 +93,7 @@ func (c *Config) keys() map[string]any {
 		"password_ref":    &c.PasswordRef,
 		"verify_tls":      &c.VerifyTLS,
 		"ca_bundle":       &c.CABundle,
+		"deletion_limit":  &c.DeletionLimit,
 	}
 }
 
@@ -145,6 +148,15 @@ func (c *Config) parse(path string, src []byte) error {
 				return fmt.Errorf("%s: %s must be true or false", at, attr.Name)
 			}
 			*dst = v.True()
+		case *int:
+			limit := 0
+			if valid && v.Type() == cty.Number {
+				_ = gocty.FromCtyValue(v, &limit) // stays 0 unless it is a whole number
+			}
+			if limit < 1 {
+				return fmt.Errorf("%s: %s must be a whole number, 1 or more", at, attr.Name)
+			}
+			*dst = limit
 		}
 	}
 	return nil

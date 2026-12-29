@@ -166,7 +166,7 @@ func reconcile(ctx context.Context, opts Options, rep *report.Report) error {
 
 	// Decide, then build every new file in memory.
 	code := newCode(m, schema, plan)
-	input := merge.Input{Base: captures, AllowDelete: opts.AllowDelete}
+	input := merge.Input{Base: captures, AllowDelete: opts.AllowDelete, DeletionLimit: opts.Config.DeletionLimit}
 	input.Objects, input.Unmanaged = objects(code, plan, inv, opts.Config.Site)
 	if opts.generate {
 		for i, u := range input.Unmanaged {

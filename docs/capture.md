@@ -120,5 +120,8 @@ it to let captures continue. Closing a pull request does not reject a change,
 and the next run proposes it again; change it in UniFi or in the code. Merges
 are squash merges, so the repository has to allow them.
 
+A run that finds five or more deletions, or every object of one type deleted,
+removes none of them. `deletion_limit = 20` in `ubitofu.toml` changes the five.
+
 To release the deletion limit, run the capture by hand with the addresses in
 `allow-delete`. The release holds while that pull request stays open.

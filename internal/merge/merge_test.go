@@ -351,6 +351,7 @@ func TestDeletionLimit(t *testing.T) {
 		name          string
 		objects       []Object
 		allow         []string
+		limit         int
 		deleted, held int
 		message       string
 	}{
@@ -368,10 +369,13 @@ func TestDeletionLimit(t *testing.T) {
 		},
 		{name: "the only one of a type", objects: deletions(1, 0, "unifi_a"), held: 1, message: every},
 		{name: "every one of a type", objects: append(deletions(2, 0, "unifi_a"), deletions(0, 3, "unifi_b")...), held: 2},
+		{name: "five under a limit of six", objects: deletions(5, 1, "unifi_a"), limit: 6, deleted: 5},
+		{name: "two at a limit of two", objects: deletions(2, 1, "unifi_a"), limit: 2, held: 2},
+		{name: "every one of a type under a high limit", objects: deletions(2, 0, "unifi_a"), limit: 99, held: 2},
 		{name: "allowed only one", objects: deletions(1, 0, "unifi_a"), allow: []string{"unifi_a.0"}, deleted: 1},
 	}
 	for _, tt := range tests {
-		got := Decide(Input{Objects: tt.objects, AllowDelete: tt.allow})
+		got := Decide(Input{Objects: tt.objects, AllowDelete: tt.allow, DeletionLimit: tt.limit})
 		if d, h := count(got, Delete), count(got, Attention); d != tt.deleted || h != tt.held {
 			t.Errorf("%s: %d deleted and %d held, want %d and %d", tt.name, d, h, tt.deleted, tt.held)
 		}

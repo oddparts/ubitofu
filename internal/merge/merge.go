@@ -49,8 +49,9 @@ const (
 	NewObject         = "live_resource_new"
 )
 
-// The brake holds every deletion once this many are seen in one run.
-const deletionLimit = 5
+// The brake holds every deletion once this many are seen in one run, unless
+// Input.DeletionLimit says otherwise.
+const defaultDeletionLimit = 5
 
 // Listing says whether the controller's list of the object's type holds it.
 type Listing int
@@ -88,6 +89,8 @@ type Input struct {
 	Unmanaged   []UnmanagedObject
 	Base        *base.File // only read; nil is empty
 	AllowDelete []string
+	// DeletionLimit is how many deletions the brake trips at; 0 is the default.
+	DeletionLimit int
 }
 
 // Decision is what happens to one object or, with a Path such as
@@ -174,7 +177,7 @@ func Decide(in Input) Result {
 			merge(in.Base, o, &out)
 		}
 	}
-	out.Decisions = append(out.Decisions, brake(deleted, managed, in.AllowDelete)...)
+	out.Decisions = append(out.Decisions, brake(deleted, managed, in.AllowDelete, cmp.Or(in.DeletionLimit, defaultDeletionLimit))...)
 
 	for _, u := range in.Unmanaged {
 		d := Decision{Kind: Adopt, Reason: NewObject, Type: u.Type, ImportID: u.ImportID}
@@ -194,7 +197,7 @@ func Decide(in Input) Result {
 
 // brake counts every deletion, allowed or not: otherwise allowing one of five
 // would release four that nobody named.
-func brake(deleted []Object, managed map[string]int, allowed []string) []Decision {
+func brake(deleted []Object, managed map[string]int, allowed []string, limit int) []Decision {
 	perType := map[string]int{}
 	for _, o := range deleted {
 		perType[o.Type]++
@@ -205,8 +208,8 @@ func brake(deleted []Object, managed map[string]int, allowed []string) []Decisio
 		var why string
 		switch {
 		case slices.Contains(allowed, o.Address):
-		case len(deleted) >= deletionLimit:
-			why = fmt.Sprintf("%d objects were deleted in UniFi, which is at or over the limit of %d", len(deleted), deletionLimit)
+		case len(deleted) >= limit:
+			why = fmt.Sprintf("%d objects were deleted in UniFi, which is at or over the limit of %d", len(deleted), limit)
 		case perType[o.Type] == managed[o.Type]:
 			why = fmt.Sprintf("every %s was deleted in UniFi (%d)", o.Type, perType[o.Type])
 		}

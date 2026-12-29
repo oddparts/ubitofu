@@ -79,6 +79,7 @@ func TestLoad(t *testing.T) {
 			c.APIKeySource, c.APIKeyRef, c.APIKey = "", "", ""
 			c.Dialect, c.Username, c.PasswordSource, c.PasswordRef, c.Password = "classic", "admin", "env", "UNIFI_PASSWORD", canary
 		})},
+		{"deletion limit", base + apiKey + "deletion_limit = 20\n", with(func(c *Config) { c.DeletionLimit = 20 })},
 		{"crlf", strings.ReplaceAll(base+apiKey, "\n", "\r\n"), def},
 		{"no final newline", strings.TrimSuffix(base+apiKey, "\n"), def},
 	}
@@ -108,6 +109,9 @@ func TestLoadErrors(t *testing.T) {
 		{"number", "site = 1\n", "site must be a double-quoted string"},
 		{"interpolation", "site = \"${x}\"\n", "site must be a double-quoted string"},
 		{"quoted bool", "verify_tls = \"false\"\n", "verify_tls must be true or false"},
+		{"deletion limit of none", "deletion_limit = 0\n", ":1: deletion_limit must be a whole number, 1 or more"},
+		{"fractional deletion limit", "deletion_limit = 2.5\n", "deletion_limit must be a whole number"},
+		{"quoted deletion limit", "deletion_limit = \"9\"\n", "deletion_limit must be a whole number"},
 		{"duplicate", "site = \"a\"\nsite = \"b\"\n", ":2: Attribute redefined"},
 		{"syntax", "site = \n", "ubitofu.toml:"},
 		{"no url", "site = \"default\"\n", "controller_url is required"},

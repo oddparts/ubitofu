@@ -331,6 +331,17 @@ func TestDeletionBrakeAndAllowDelete(t *testing.T) {
 	}
 }
 
+func TestDeletionLimitComesFromTheConfig(t *testing.T) {
+	s := newSite(t, map[string]string{"old.tf": gone})
+	s.has("unifi_firewall_group.old", object{"id": "g3", "name": "old"})
+	s.gone("unifi_firewall_group.old")
+	opts := s.options()
+	opts.Config.DeletionLimit = 1
+	if out := human(run(t, opts)); !strings.Contains(out, "over the limit of 1") {
+		t.Error(out)
+	}
+}
+
 func TestListingThatProvesNothingDeletesNothing(t *testing.T) {
 	managed := func() *site {
 		s := newSite(t, map[string]string{"main.tf": groups})
