@@ -72,6 +72,29 @@ password_ref = "UNIFI_PASSWORD"
 Credential sources may be `env` or `op`. With `op`, set `op_vault` and use a
 1Password reference for the corresponding `*_ref` setting.
 
+## Start a new module: `init`
+
+`init` is in the Go ubitofu, which is not released yet.
+
+It writes `providers.tf`, `ubitofu.toml` and `.gitignore` into an empty
+directory. It never overwrites a file and never takes a secret: a credential is
+named by an environment variable or a 1Password `op://` reference.
+
+```console
+ubitofu init --dir network --url https://controller.example.test
+cd network
+export UNIFI_API_KEY=...   # the provider reads it, and so does ubitofu
+tofu init
+ubitofu generate
+```
+
+A controller without API keys takes `--username NAME`, with the password in
+`UNIFI_PASSWORD` and the provider also reading `UNIFI_USERNAME`. `--site` picks
+a site other than `default`, `--api-key-ref` and `--password-ref` name another
+variable or an `op://` reference, and `--insecure` accepts a self-signed
+certificate. With an `op://` reference, `providers.tf` says how to give the
+provider the same credential through `op run`.
+
 ## Command surface
 
 Version 0.10 exposes nine operations:

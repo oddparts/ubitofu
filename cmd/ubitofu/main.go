@@ -33,6 +33,7 @@ const (
 )
 
 const usage = `usage:
+  ubitofu init --url URL [--dir DIR]
   ubitofu reconcile [--dry-run] [--detailed-exitcode] [--allow-delete ADDRESS]...
   ubitofu generate
   ubitofu --version
@@ -84,6 +85,7 @@ func main() {
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	var opts options
+	var scaffold scaffoldOptions
 	var showVersion bool
 	command := ""
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
@@ -92,12 +94,19 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	flags := flag.NewFlagSet("ubitofu", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	flags.StringVar(&opts.configPath, "config", "ubitofu.toml", "config `file`")
-	flags.StringVar(&opts.format, "format", "human", "report format: human or json")
-	flags.StringVar(&opts.output, "output", "-", "report `file`, - for standard output")
-	flags.DurationVar(&opts.timeout, "timeout", 10*time.Minute, "give up after this long")
-	flags.BoolVar(&opts.verbose, "verbose", false, "say more")
+	if command != "init" {
+		flags.StringVar(&opts.configPath, "config", "ubitofu.toml", "config `file`")
+		flags.DurationVar(&opts.timeout, "timeout", 10*time.Minute, "give up after this long")
+	}
+	if command != "init" {
+		flags.StringVar(&opts.format, "format", "human", "report format: human or json")
+		flags.StringVar(&opts.output, "output", "-", "report `file`, - for standard output")
+		flags.BoolVar(&opts.verbose, "verbose", false, "say more")
+	}
 	flags.BoolVar(&showVersion, "version", false, "print the version and exit")
+	if command == "init" {
+		scaffold.register(flags)
+	}
 	if command == "reconcile" {
 		flags.BoolVar(&opts.dryRun, "dry-run", false, "reconcile: report without writing")
 		flags.BoolVar(&opts.detailedExitCode, "detailed-exitcode", false, "reconcile: exit 4 when changes are pending; needs --dry-run")
@@ -142,19 +151,31 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	switch {
 	case command == "":
-		return misuse("expected a command first: reconcile or generate")
+		return misuse("expected a command first: init, reconcile or generate")
 	case slices.Contains([]string{"rekey", "check", "inspect", "health"}, command):
 		return misuse("%s was removed; the 0.11 releases still have it", command)
-	case !slices.Contains([]string{"reconcile", "generate"}, command):
+	case !slices.Contains([]string{"init", "reconcile", "generate"}, command):
 		return misuse("unknown command %q", command)
 	case flags.NArg() > 0:
 		return misuse("unexpected argument %q", flags.Arg(0))
-	case opts.format != "human" && opts.format != "json":
+	case command != "init" && opts.format != "human" && opts.format != "json":
 		return misuse("--format must be human or json")
-	case opts.timeout <= 0:
+	case command != "init" && opts.timeout <= 0:
 		return misuse("--timeout must be positive")
 	case opts.detailedExitCode && !opts.dryRun:
 		return misuse("--detailed-exitcode needs --dry-run")
+	}
+
+	if command == "init" {
+		if err := scaffold.check(); err != nil {
+			return misuse("init: %v", err)
+		}
+		if err := scaffold.write(stdout); errors.Is(err, errNotEmpty) {
+			return fail(exitUsage, "init: %v", err)
+		} else if err != nil {
+			return fail(exitError, "init: %v", err)
+		}
+		return exitOK
 	}
 
 	cfg, err := config.Load(opts.configPath, os.LookupEnv)

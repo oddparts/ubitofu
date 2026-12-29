@@ -185,13 +185,8 @@ func (c *Config) validate(lookupEnv func(string) (string, bool)) error {
 	if c.ControllerURL == "" {
 		return errors.New("controller_url is required")
 	}
-	// Any "@": a password holding "/" or a URL without a scheme parses as no user.
-	if strings.Contains(c.ControllerURL, "@") {
-		return errors.New("controller_url must not contain a user name or password")
-	}
-	// go-unifi drops a path, and the wrong place answering 404 reads as "not served".
-	if u, err := url.Parse(c.ControllerURL); err != nil || u.Host == "" || strings.Trim(u.Path, "/") != "" {
-		return errors.New("controller_url must be like https://HOST or https://HOST:PORT, with no path")
+	if err := CheckURL(c.ControllerURL); err != nil {
+		return err
 	}
 	if c.Site == "" {
 		return errors.New("site is required")
@@ -218,6 +213,24 @@ func (c *Config) validate(lookupEnv func(string) (string, bool)) error {
 	}
 	return errors.New(`dialect must be "unifi-os" or "classic"`)
 }
+
+// CheckURL refuses a controller_url that ubitofu cannot use. Its error does not
+// repeat the URL.
+func CheckURL(raw string) error {
+	// Any "@": a password holding "/" or a URL without a scheme parses as no user.
+	if strings.Contains(raw, "@") {
+		return errors.New("controller_url must not contain a user name or password")
+	}
+	// go-unifi drops a path, and the wrong place answering 404 reads as "not served".
+	if u, err := url.Parse(raw); err != nil || u.Host == "" || strings.Trim(u.Path, "/") != "" {
+		return errors.New("controller_url must be like https://HOST or https://HOST:PORT, with no path")
+	}
+	return nil
+}
+
+// IsEnvName reports whether ref can be printed as an environment variable's
+// name; anything else may be a pasted secret.
+func IsEnvName(ref string) bool { return envName.MatchString(ref) }
 
 func credential(name, source, ref string, dst *Secret, lookupEnv func(string) (string, bool)) error {
 	if source != "env" && source != "op" {
