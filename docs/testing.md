@@ -9,14 +9,18 @@ and macOS. The GitHub matrix runs every supported Python on Linux x86-64, the
 oldest and newest on macOS arm64, and the oldest on Linux arm64. Windows is
 unsupported because the worktree lock depends on `fcntl`.
 
-Releases need no one. A Renovate update that changes a runtime dependency or
-`requires-python` runs `uv run ci/release.py stage` on its branch: it adds the
+A release is staged on a pull request. A Renovate update that changes a runtime
+dependency or `requires-python` runs `uv run ci/release.py stage` on its branch: it adds the
 CHANGELOG entries, releases Unreleased with python-kacl and bumps the version
 in `pyproject.toml` with `uv version`. The pull request's checks run on that
-release like any other change. After the merge, the `release` job in `ci.yml`
-runs `ci/release.py tag`, which tags the commit that set the untagged version,
-and the GitHub mirror's release workflow publishes the tag. A person releases
-the same way: run `stage` on a pull request's branch.
+release like any other change. A person releases the same way: run `stage` on a
+pull request's branch.
+
+After the merge, dispatch `go-live` with its default inputs on a branch whose tip
+is the commit that set the version, then run the `cut release` workflow on main.
+It tags that commit if the newest result of each `ci` check and of that live run
+is a success, and otherwise lists what is missing. The GitHub mirror's release
+workflow publishes the tag and refuses one made any other way.
 
 OpenTofu contract and integration tests target OpenTofu 1.12.x. The JSON adapter
 accepts format major version 1 and validates every field ubitofu uses.
