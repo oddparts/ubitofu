@@ -2,6 +2,8 @@
 # docs/capture.md has the workflows that call it.
 name: capture
 
+# The caller's `secrets: inherit` supplies UNIFI_CAPTURE_ENV (required) and
+# UNIFI_CAPTURE_TOKEN. Forgejo rejects a workflow that declares `secrets:` here.
 on:
   workflow_call:
     inputs:
@@ -47,13 +49,6 @@ on:
       runs-on:
         type: string
         default: ubuntu-latest
-    secrets:
-      env:
-        description: "NAME=value lines for ubitofu and tofu: a view-only UniFi credential, TF_VAR_*, state backend"
-        required: true
-      token:
-        description: "Token for branches and pull requests; the job's own when empty"
-        required: false
 
 jobs:
   capture:
@@ -100,8 +95,8 @@ jobs:
           OUTCOME: ${{ inputs.apply-outcome }}
           PREFIX: ${{ inputs.branch-prefix }}
           NOTIFY: ${{ inputs.notify }}
-          UBITOFU_ENV: ${{ secrets.env }}
-          UBITOFU_TOKEN: ${{ secrets.token || github.token }}
+          UBITOFU_ENV: ${{ secrets.UNIFI_CAPTURE_ENV }}
+          UBITOFU_TOKEN: ${{ secrets.UNIFI_CAPTURE_TOKEN || github.token }}
         run: |
           ubitofu-capture "$MODE" --base "$BASE" --branch-prefix "$PREFIX" --automerge="$AUTOMERGE" \
             --allow-delete "$ALLOW_DELETE" --outcome "$OUTCOME" --notify "$NOTIFY"

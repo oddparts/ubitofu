@@ -76,3 +76,13 @@ def test_the_release_workflow_pins_actions_to_commits() -> None:
 
     assert actions
     assert [a for a in actions if not re.search(r"@[0-9a-f]{40}$", a)] == []
+
+
+def test_reusable_workflows_declare_only_what_forgejo_accepts() -> None:
+    """Forgejo marks every push failed while a file has another key here."""
+    for path in WORKFLOWS:
+        # YAML 1.1 reads the key `on` as true.
+        call = yaml.safe_load(path.read_text()).get(True)
+        call = call.get("workflow_call") if isinstance(call, dict) else None
+
+        assert set(call or {}) <= {"inputs", "outputs"}, path.name

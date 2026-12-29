@@ -18,7 +18,10 @@ you name.
   credentials.
 - On GitHub, "Allow GitHub Actions to create and approve pull requests". Pull
   requests and merges made with the job's own token start no other workflows: if
-  a merge should deploy, pass another token as `token`.
+  a merge should deploy, put another token in a secret `UNIFI_CAPTURE_TOKEN`.
+
+`secrets: inherit` lets the workflow read every secret of your repository, so pin it
+to a commit you have read. It uses these two and the job's own token.
 
 ## The capture
 
@@ -51,8 +54,7 @@ jobs:
       automerge: false
       allow-delete: ${{ inputs.allow-delete }}
       notify: curl -sf -d "$UBITOFU_TITLE $UBITOFU_URL" https://ntfy.example.test/unifi
-    secrets:
-      env: ${{ secrets.UNIFI_CAPTURE_ENV }}
+    secrets: inherit
 ```
 
 On Forgejo, name the workflow by URL and give the job no `runs-on`:
@@ -77,8 +79,7 @@ jobs:
   gate:
     uses: oddparts/ubitofu/.github/workflows/capture.yml@COMMIT
     with: { mode: gate, ubitofu-ref: COMMIT, directory: network }
-    secrets:
-      env: ${{ secrets.UNIFI_CAPTURE_ENV }}
+    secrets: inherit
   apply:
     needs: gate
     # your own job that runs tofu apply
@@ -91,8 +92,7 @@ jobs:
       apply-outcome: ${{ needs.apply.result == 'success' && 'success' || 'failure' }}
       ubitofu-ref: COMMIT
       directory: network
-    secrets:
-      env: ${{ secrets.UNIFI_CAPTURE_ENV }}
+    secrets: inherit
 ```
 
 The lock is only as good as the forge's concurrency groups. GitHub keeps one
