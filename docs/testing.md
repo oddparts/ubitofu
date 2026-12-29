@@ -60,6 +60,11 @@ checks what came out. It needs Docker and `ubitofu`, `tofu`, `git` and `go` on t
 path. `PROVIDER_BIN` names a provider binary to use in place of the release. The
 `trial` workflow runs it when the guide or its files change, and every night.
 
+`trial/run-capture.sh` needs `ubitofu-capture`, `curl` and `jq` as well, and port
+3000 free. It starts the same controller and a throwaway Forgejo, edits UniFi and
+checks which captures merge, which wait for a person and when an apply is refused.
+The same workflow runs it.
+
 ## Package verification
 
 Build both distribution forms and test installation from the resulting
