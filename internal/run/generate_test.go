@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"oddparts.dev/ubitofu/internal/policy"
 	"oddparts.dev/ubitofu/internal/report"
 )
 
@@ -167,15 +168,64 @@ func TestGenerateEmptySite(t *testing.T) {
 	}
 }
 
-func TestGenerateListingFailureWritesNothing(t *testing.T) {
-	for _, endpoint := range []string{"rest/wlanconf", "get/setting", "api/self/sites", "v2/api/site/{site}/nat"} {
-		t.Run(endpoint, func(t *testing.T) {
+func TestGenerateStopsWithoutAReadableController(t *testing.T) {
+	refused := errors.New("403 Forbidden")
+	for name, fail := range map[string]func(*api){
+		"login refused": func(a *api) { a.fail["rest/networkconf"] = refused },
+		"one refused":   func(a *api) { a.fail["rest/wlanconf"] = refused },
+		"unreachable":   func(a *api) { a.fail["get/setting"] = errors.New("connection refused") },
+		"malformed":     func(a *api) { a.records["rest/firewallgroup"] = []object{{"name": "no id"}} },
+		"networks fail": func(a *api) { a.fail["rest/networkconf"] = errServer },
+		"everything fails": func(a *api) {
+			for _, typ := range policy.Types() {
+				p, _ := policy.For(typ)
+				a.fail[p.Endpoint] = errServer
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
 			s := populated(t)
-			s.api.fail[endpoint] = errors.New("503 Service Unavailable")
+			fail(s.api)
 			before := s.snapshot()
 			rep := generate(t, s.options())
 			if rep.Err == nil || rep.Exit(false) != 1 || !maps.Equal(s.snapshot(), before) {
 				t.Errorf("err = %v, module %q", rep.Err, s.snapshot())
+			}
+		})
+	}
+}
+
+func TestGenerateWithAnUnreadableType(t *testing.T) {
+	for endpoint, tt := range map[string]struct{ typ, next string }{
+		"rest/wlanconf":          {"unifi_wlan", "Run ubitofu reconcile."},
+		"rest/firewallgroup":     {"unifi_firewall_group", "Run ubitofu reconcile."},
+		"get/setting":            {"unifi_setting", "generate again"},
+		"api/self/sites":         {"unifi_site", "generate again"},
+		"v2/api/site/{site}/nat": {"unifi_nat", "Run ubitofu reconcile."},
+	} {
+		t.Run(endpoint, func(t *testing.T) {
+			s := populated(t)
+			// An id of the group, which may be the type that cannot be read.
+			s.world.Reads["w2"]["network_id"] = "g1"
+			s.api.fail[endpoint] = errServer
+			rep := generate(t, s.options())
+			added, text := s.read("reconciled_new.tf"), human(rep)
+			if rep.Err != nil || rep.Exit(false) != 3 {
+				t.Fatalf("%v\n%s", rep.Err, text)
+			}
+			if !strings.Contains(added, "unifi_network") || !strings.Contains(added, "unifi_device") || strings.Contains(added, `"`+tt.typ+`"`) {
+				t.Errorf("reconciled_new.tf:\n%s", added)
+			}
+			if tt.typ == "unifi_firewall_group" && !strings.Contains(added, `= "g1"`) {
+				t.Errorf("the id of an unread object was lost:\n%s", added)
+			}
+			for _, want := range []string{"  " + tt.typ + "\n", "the controller answered 500", tt.next} {
+				if !strings.Contains(text, want) {
+					t.Errorf("report lacks %q:\n%s", want, text)
+				}
+			}
+			if data, err := rep.JSON(); err != nil || !strings.Contains(string(data), `"reason_code":"listing_failed","address":null,"type":"`+tt.typ+`"`) {
+				t.Errorf("%v\n%s", err, data)
 			}
 		})
 	}

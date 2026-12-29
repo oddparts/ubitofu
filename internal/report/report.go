@@ -27,6 +27,7 @@ const (
 	EditRefused    = "edit_refused"           // a change could not be made to the code
 	ImportRefused  = "import_refused"         // the provider could not read a new object
 	VariableNeeded = "secret_variable_needed" // a new object reads a secret from a variable
+	ListingFailed  = "listing_failed"         // UniFi could not list a type
 )
 
 // Object says where an address is and what UniFi calls it.
@@ -61,6 +62,7 @@ type Report struct {
 	Objects         map[string]Object
 	Refused         []Refused
 	Variables       []Variable
+	Unread          map[string]string // types UniFi could not list, and its error
 	NotCovered      coverage.Report
 	Err             error // what stopped the run
 }
@@ -162,6 +164,18 @@ func (r Report) items() []item {
 		i.Severity = blocking
 		i.Message = "The new object needs a secret, which the code reads from var." + v.Name + "."
 		i.Next = "Set TF_VAR_" + v.Name + " to the secret before you run tofu plan or apply."
+		out = append(out, i)
+	}
+	for typ, why := range r.Unread {
+		i := r.item("", typ, "", "", ListingFailed)
+		i.Severity = blocking
+		i.Message = "UniFi failed to list this type, so new and deleted objects were not looked for (" + why + ")."
+		i.Next = "Run again. If it repeats, look for that request in the server.log of UniFi Network."
+		if p, _ := policy.For(typ); r.Command == Generate && p.Adoption == policy.ByGenerate {
+			i.Next = "Undo this run's changes and generate again, or write its resource and import blocks by hand."
+		} else if r.Command == Generate {
+			i.Next = "Run ubitofu reconcile. If it repeats, look for that request in the server.log of UniFi Network."
+		}
 		out = append(out, i)
 	}
 	slices.SortFunc(out, func(a, b item) int {

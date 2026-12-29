@@ -29,6 +29,12 @@ type Doer interface {
 	Do(ctx context.Context, method, path string, body, out any) error
 }
 
+// ServerError is a 5xx answer. A Doer returns it so that one collection the
+// controller cannot list does not stop the read of the others.
+type ServerError struct{ Status string }
+
+func (e *ServerError) Error() string { return "the controller answered " + e.Status }
+
 // Client reads one site.
 type Client struct {
 	API  Doer
@@ -56,10 +62,13 @@ type Record struct {
 	Raw      json.RawMessage
 }
 
-// Inventory is every object of one complete read.
+// Inventory is every object the controller listed.
 type Inventory struct {
 	Records   []Record
 	NotServed []string // resource types the controller has no endpoint for, sorted
+	// Unread is the resource types the controller failed to list, and how. A
+	// missing record of one proves nothing.
+	Unread map[string]string
 	// Extra is kept apart from Records, so none of it is adopted or seen as deleted.
 	Extra map[string]Collection
 }
@@ -85,18 +94,21 @@ type reader struct {
 }
 
 // Read lists every collection. managed is the resource types the module has: one
-// whose endpoint is not served is an error. A failure outside Extra, or a done
-// context, returns no inventory.
+// whose endpoint is not served is an error. A ServerError leaves only the types
+// of its collection unread. Any other failure outside Extra, a done context, or
+// one listing the networks returns no inventory.
 func (c Client) Read(ctx context.Context, managed []string) (Inventory, error) {
 	r := reader{Client: c, managed: managed}
-	var endpoints []string
+	// The networks lead to the WireGuard peers. They go first, so that a broken
+	// controller fails here and not after the retries of every collection.
+	endpoints := []string{networksEndpoint}
 	byEndpoint := map[string][]policy.Policy{}
 	for _, typ := range policy.Types() {
 		p, _ := policy.For(typ)
 		if typ == peersType {
 			continue // listed per server, once the networks are known
 		}
-		if byEndpoint[p.Endpoint] == nil {
+		if byEndpoint[p.Endpoint] == nil && p.Endpoint != networksEndpoint {
 			endpoints = append(endpoints, p.Endpoint)
 		}
 		byEndpoint[p.Endpoint] = append(byEndpoint[p.Endpoint], p)
@@ -157,7 +169,18 @@ func (r *reader) read(ctx context.Context, endpoint string, types []policy.Polic
 		if r.NotFound != nil && r.NotFound(err) {
 			return r.notServed(types, path)
 		}
-		return fmt.Errorf("GET %s: %w", path, err)
+		err = fmt.Errorf("GET %s: %w", path, err)
+		var failed *ServerError
+		if !errors.As(err, &failed) || endpoint == networksEndpoint || ctx.Err() != nil {
+			return err
+		}
+		if r.inv.Unread == nil {
+			r.inv.Unread = map[string]string{}
+		}
+		for _, p := range types {
+			r.inv.Unread[p.Type] = err.Error()
+		}
+		return nil
 	}
 	items, err := decode(endpoint, body)
 	if err != nil {

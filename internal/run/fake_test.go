@@ -24,6 +24,7 @@ import (
 	ctyjson "github.com/zclconf/go-cty/cty/json"
 
 	"oddparts.dev/ubitofu/internal/config"
+	"oddparts.dev/ubitofu/internal/controller"
 	"oddparts.dev/ubitofu/internal/module"
 	"oddparts.dev/ubitofu/internal/policy"
 )
@@ -415,7 +416,10 @@ func asCty(v any) cty.Value {
 	return out
 }
 
-var errNotFound = errors.New("not found")
+var (
+	errNotFound = errors.New("not found")
+	errServer   = &controller.ServerError{Status: "500"}
+)
 
 // api answers every collection with its records, none unless set.
 type api struct {

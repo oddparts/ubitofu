@@ -163,6 +163,8 @@ func section(b *bytes.Buffer, title string, items []item) {
 	for _, i := range items[:min(len(items), shownItems)] {
 		object := i.address()
 		switch {
+		case i.ImportID == "" && object == "":
+			object = i.Type
 		case i.ImportID == "":
 		case object == "":
 			object = i.Type + " with id " + strconv.Quote(i.ImportID)

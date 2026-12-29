@@ -150,6 +150,7 @@ func reconcile(ctx context.Context, opts Options, rep *report.Report) error {
 	if err != nil {
 		return err
 	}
+	rep.Unread = inv.Unread
 	for _, endpoint := range coverage.Endpoints() {
 		if failed := inv.Extra[endpoint].Err; failed != nil && opts.Warn != nil {
 			opts.Warn(redact(failed, opts.Config))

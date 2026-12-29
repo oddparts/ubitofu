@@ -20,6 +20,7 @@ import (
 
 	"oddparts.dev/go-unifi/unifi"
 	"oddparts.dev/ubitofu/internal/config"
+	"oddparts.dev/ubitofu/internal/controller"
 )
 
 const (
@@ -76,6 +77,26 @@ func TestRead(t *testing.T) {
 	var rejected *unifi.LoginRequiredError
 	if is404 || !errors.As(err, &rejected) || strings.Contains(err.Error(), "revoked-key") {
 		t.Error("401:", is404, err)
+	}
+}
+
+// The SDK gives a 5xx no type, so this holds its wording to what New looks for.
+func TestServerError(t *testing.T) {
+	for status, want := range map[int]string{503: "503 Service Unavailable", 501: "501 Not Implemented", 403: "", 401: ""} {
+		srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
+			if !strings.HasSuffix(r.URL.Path, list) {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, "<html>500 giving up</html>")
+		})
+		_, _, err := get(t.Context(), settings(srv.URL), list)
+		var failed *controller.ServerError
+		if errors.As(err, &failed) != (want != "") || failed != nil && failed.Status != want {
+			t.Errorf("%d: %v", status, err)
+		}
 	}
 }
 

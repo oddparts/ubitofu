@@ -82,6 +82,9 @@ func New(inv controller.Inventory, wire, readOnly Wire) Report {
 	for _, typ := range inv.NotServed {
 		r.NotServed = append(r.NotServed, Finding{"resource", typ, "the controller does not serve it"})
 	}
+	for typ, why := range inv.Unread {
+		r.NotChecked = append(r.NotChecked, Finding{"resource", typ, why})
+	}
 	for _, record := range inv.Records {
 		r.record(record, wire[record.Type], readOnly[record.Type])
 	}

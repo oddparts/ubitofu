@@ -47,6 +47,7 @@ func answering(ending string, status int) http.HandlerFunc {
 			healthy(w, r)
 			return
 		}
+		w.Header().Set("Retry-After", "0") // the client retries a 503
 		w.WriteHeader(status)
 		// An echo of the key, which must not reach the output.
 		_, _ = io.WriteString(w, `{"meta":{"rc":"error","msg":"no `+r.Header.Get("X-Api-Key")+`"}}`)
@@ -133,6 +134,14 @@ func TestDoctor(t *testing.T) {
 		{
 			name: "cannot read", handler: answering("rest/wlanconf", 403), code: 1, fails: []string{"read access"},
 			want: "rest/wlanconf",
+		},
+		{
+			name: "one type fails", handler: answering("firewall-policies", 503), code: 1, fails: []string{"read access"},
+			want: "unifi_firewall_policy (GET v2/api/site/default/firewall-policies: the controller answered 503 Service Unavailable)",
+		},
+		{
+			name: "networks fail", handler: answering("rest/networkconf", 503), code: 1, fails: []string{"read access"},
+			want: "fix: look for that request in the server.log",
 		},
 		{
 			name: "every independent check runs", tofu: "-", handler: answering("rest/wlanconf", 403),

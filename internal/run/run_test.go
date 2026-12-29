@@ -5,6 +5,7 @@ package run
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -358,6 +359,10 @@ func TestListingThatProvesNothingDeletesNothing(t *testing.T) {
 			s.gone("unifi_firewall_group.lab")
 			s.api.fail["rest/firewallgroup"] = errNotFound
 		},
+		"server error": func(s *site) {
+			s.gone("unifi_firewall_group.lab")
+			s.api.fail["rest/firewallgroup"] = errServer
+		},
 		"another site": func(s *site) {
 			s.world.State["unifi_firewall_group.lab"]["site"] = "elsewhere"
 			s.gone("unifi_firewall_group.lab")
@@ -376,6 +381,74 @@ func TestListingThatProvesNothingDeletesNothing(t *testing.T) {
 			}
 		})
 	}
+}
+
+// One type fails to list while others change, and is right again in the next run.
+func TestUnreadableTypeAndRecovery(t *testing.T) {
+	var old strings.Builder
+	s := newSite(t, map[string]string{"main.tf": groups})
+	s.has("unifi_firewall_group.lab", object{"id": "g1", "name": "lab", "members": []any{"10.0.0.1"}})
+	s.has("unifi_firewall_group.dmz", object{"id": "g2", "name": "dmz"})
+	for _, name := range []string{"a", "b", "c", "d"} {
+		fmt.Fprintf(&old, "resource \"unifi_firewall_group\" %q {\n  name = %q\n}\n", name, name)
+		s.has("unifi_firewall_group."+name, object{"id": name, "name": name})
+	}
+	s.put("old.tf", old.String())
+	s.put("wlan.tf", "resource \"unifi_wlan\" \"home\" {\n  name = \"home\"\n}\n"+
+		"resource \"unifi_wlan\" \"attic\" {\n  name = \"attic\"\n}\n")
+	s.has("unifi_wlan.home", object{"id": "w1", "name": "home"})
+	s.has("unifi_wlan.attic", object{"id": "w2", "name": "attic"})
+	s.ui("unifi_firewall_group.dmz", "name", "captured")
+	if rep := run(t, s.options()); rep.Err != nil || rep.Exit(false) != 0 {
+		t.Fatalf("%v\n%s", rep.Err, human(rep))
+	}
+	base, code := s.read("ubitofu.base.json"), s.read("main.tf")
+
+	// Five groups are gone, which would trip the deletion limit for the WLAN too.
+	for _, name := range []string{"lab", "a", "b", "c", "d"} {
+		s.gone("unifi_firewall_group." + name)
+	}
+	s.gone("unifi_wlan.attic")
+	s.ui("unifi_wlan.home", "name", "house")
+	s.api.fail["rest/firewallgroup"] = errServer
+	rep := run(t, s.options())
+	if rep.Err != nil || rep.Exit(false) != 3 {
+		t.Fatalf("%v\n%s", rep.Err, human(rep))
+	}
+	if s.read("main.tf") != code || s.read("old.tf") != old.String() {
+		t.Errorf("groups were edited:\n%s\n%s", s.read("main.tf"), s.read("old.tf"))
+	}
+	if wlan := s.read("wlan.tf"); !strings.Contains(wlan, `"house"`) || strings.Contains(wlan, "attic") {
+		t.Errorf("the WLANs were not captured:\n%s", wlan)
+	}
+	var kept baseFile
+	if err := json.Unmarshal([]byte(s.read("ubitofu.base.json")), &kept); err != nil || !kept.has("unifi_firewall_group.dmz") {
+		t.Errorf("the base file lost the capture:\n%s\nwas\n%s", s.read("ubitofu.base.json"), base)
+	}
+	if md := s.read("COVERAGE.md"); !strings.Contains(md, "resource unifi_firewall_group: GET api/s/default/rest/firewallgroup: the controller answered 500") {
+		t.Errorf("COVERAGE.md:\n%s", md)
+	}
+	// Nothing is left to capture, but it is still not in sync.
+	if rep := run(t, s.options()); rep.Err != nil || rep.Exit(false) != 3 || rep.Exit(true) != 3 {
+		t.Errorf("%v\n%s", rep.Err, human(rep))
+	}
+
+	delete(s.api.fail, "rest/firewallgroup")
+	s.world.Live["unifi_firewall_group.lab"] = s.world.State["unifi_firewall_group.lab"]
+	s.api.records["rest/firewallgroup"] = append(s.api.records["rest/firewallgroup"], object{"_id": "g1", "name": "lab"})
+	rep = run(t, s.options())
+	if rep.Err != nil || rep.Exit(false) != 0 || s.read("main.tf") != code || strings.Contains(s.read("old.tf"), "resource") {
+		t.Errorf("%v\n%s\n%s", rep.Err, human(rep), s.read("old.tf"))
+	}
+	if strings.Contains(s.read("COVERAGE.md"), "answered 500") {
+		t.Error("COVERAGE.md still names the type")
+	}
+}
+
+type baseFile struct{ Entries []struct{ Address string } }
+
+func (b baseFile) has(address string) bool {
+	return slices.ContainsFunc(b.Entries, func(e struct{ Address string }) bool { return e.Address == address })
 }
 
 func TestOtherProvidersAreLeftAlone(t *testing.T) {
@@ -425,7 +498,8 @@ func failures() map[string]func(*site, *Options) {
 		}
 	}
 	return map[string]func(*site, *Options){
-		"controller error": func(s *site, _ *Options) { s.api.fail["rest/wlanconf"] = errors.New("503 Service Unavailable") },
+		"connection lost":  func(s *site, _ *Options) { s.api.fail["rest/wlanconf"] = errors.New("connection refused") },
+		"networks fail":    func(s *site, _ *Options) { s.api.fail["rest/networkconf"] = errServer },
 		"login refused":    func(s *site, _ *Options) { s.api.fail["rest/networkconf"] = errors.New("login refused") },
 		"managed type 404": func(s *site, _ *Options) { s.api.fail["rest/firewallgroup"] = errNotFound },
 		"schema fails":     func(s *site, o *Options) { s.world.Fail = "providers"; o.TofuEnv = s.options().TofuEnv },

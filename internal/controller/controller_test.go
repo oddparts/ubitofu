@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -37,6 +38,8 @@ func (a testAPI) Do(ctx context.Context, method, path string, _, out any) error 
 	switch {
 	case resp.StatusCode == http.StatusNotFound:
 		return errNotFound
+	case resp.StatusCode >= 500:
+		return &ServerError{resp.Status}
 	case resp.StatusCode != http.StatusOK:
 		return errors.New(resp.Status)
 	case resp.ContentLength == 0:
@@ -227,7 +230,8 @@ func TestReadFails(t *testing.T) {
 		path string
 		answer
 	}{
-		"server error":         {wlan, answer{status: 503, body: marker}},
+		"refused":              {wlan, answer{status: 403, body: marker}},
+		"networks fail":        {v1 + "rest/networkconf", answer{status: 503, body: marker}},
 		"v1 error":             {wlan, answer{body: `{"meta":{"rc":"error","msg":"s3cr3t"},"data":[]}`}},
 		"v1 no envelope":       {wlan, bare()},
 		"v1 no data":           {wlan, answer{body: `{"meta":{"rc":"ok"}}`}},
@@ -249,7 +253,6 @@ func TestReadFails(t *testing.T) {
 		"setting not object":   {v1 + "get/setting", list(`"s3cr3t"`)},
 		"client without a mac": {v1 + "rest/user", list(`{"_id":"s3cr3t"}`)},
 		"peer without an id":   {peers, bare(`{"name":"s3cr3t"}`)},
-		"peers fail":           {peers, answer{status: 500}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			answers := emptySite()
@@ -268,6 +271,42 @@ func TestReadFails(t *testing.T) {
 				t.Errorf("partial inventory: %v", inv)
 			}
 		})
+	}
+}
+
+func TestReadServerError(t *testing.T) {
+	for path, want := range map[string][]string{
+		v2 + "firewall-policies": {"unifi_firewall_policy", "unifi_firewall_policy_order"},
+		v1 + "rest/account":      {"unifi_account", "unifi_radius_user"},
+		v1 + "get/setting":       {"unifi_setting"},
+		peers:                    {"unifi_wireguard_peer"},
+	} {
+		answers := emptySite()
+		answers[path] = answer{status: 500, body: "s3cr3t"}
+		answers[v1+"rest/wlanconf"] = list(`{"_id":"w1","name":"home"}`)
+		inv, _, err := read(t, answers, "default", want...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		why := inv.Unread[want[0]]
+		if !slices.Equal(slices.Sorted(maps.Keys(inv.Unread)), want) || !strings.HasPrefix(why, "GET "+path[1:]) ||
+			!strings.HasSuffix(why, ": the controller answered 500 Internal Server Error") {
+			t.Errorf("%s: unread %v", path, inv.Unread)
+		}
+		if _, ok := inv.Find("unifi_wlan", "w1"); !ok {
+			t.Errorf("%s: the other types were not read", path)
+		}
+	}
+}
+
+// Every failure costs the client's retries, so a broken controller gets one.
+func TestReadStopsAtABrokenController(t *testing.T) {
+	answers := emptySite()
+	for path := range answers {
+		answers[path] = answer{status: 502}
+	}
+	if _, asked, err := read(t, answers, "default"); err == nil || len(asked) != 1 {
+		t.Errorf("asked for %v: %v", asked, err)
 	}
 }
 

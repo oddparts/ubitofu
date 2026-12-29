@@ -306,11 +306,13 @@ func TestAutomergeIsOptIn(t *testing.T) {
 func TestExitThreeStillProposesWhatWasWritten(t *testing.T) {
 	l := accepted(t)
 	l.captures("three", `{"severity":"blocking","reason_code":"concurrent_value_conflict","address":"unifi_x.b",`+
-		`"attribute_paths":[["name"]],"old":"mine","new":"theirs","message":"Both changed."}`)
+		`"attribute_paths":[["name"]],"old":"mine","new":"theirs","message":"Both changed."}`,
+		`{"severity":"blocking","reason_code":"listing_failed","address":null,"type":"unifi_y","message":"Not listed."}`)
 	l.set("exit", "3")
 	l.capture("--automerge")
 	p := l.last()
-	if !p.Merged || !strings.Contains(p.Body, "NEEDS YOU") || !strings.Contains(p.Body, "unifi_x.b name") {
+	if !p.Merged || !strings.Contains(p.Body, "NEEDS YOU") || !strings.Contains(p.Body, "unifi_x.b name") ||
+		!strings.Contains(p.Body, "unifi_y ()\n    Not listed.") {
 		t.Errorf("want the capture merged and the conflict shown: %+v", p)
 	}
 	data, _ := os.ReadFile(filepath.Join(l.ctl, "notified"))

@@ -102,6 +102,9 @@ func listing(p policy.Policy, inv controller.Inventory, object value.Value, site
 	}) {
 		return merge.Listed
 	}
+	if inv.Unread[p.Type] != "" {
+		return merge.ListingIncomplete
+	}
 	return merge.NotListed
 }
 

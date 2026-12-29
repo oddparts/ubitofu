@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -276,6 +277,17 @@ func reach(ctx context.Context, cfg config.Config) error {
 	return response.Body.Close()
 }
 
+const serverLog = "look for that request in the server.log of UniFi Network"
+
+// fixFor is fix, unless the controller itself broke.
+func fixFor(err error, fix string) string {
+	var failed *controller.ServerError
+	if errors.As(err, &failed) {
+		return serverLog
+	}
+	return fix
+}
+
 // controller checks reachability, then login, then reading, each needing the last.
 func (c *checkup) controller(ctx context.Context, path string, connect connector) {
 	if err := reach(ctx, c.cfg); err != nil {
@@ -301,7 +313,7 @@ func (c *checkup) controller(ctx context.Context, path string, connect connector
 		sites, err = listSites(ctx, api)
 	}
 	if err != nil {
-		c.say("login", "", &failure{err.Error(), credential})
+		c.say("login", "", &failure{err.Error(), fixFor(err, credential)})
 		c.skip("not logged in", "read access")
 		return
 	}
@@ -328,7 +340,18 @@ func (c *checkup) controller(ctx context.Context, path string, connect connector
 	}
 	inv, err := client.Read(ctx, managed)
 	if err != nil {
-		c.say("read access", "", &failure{err.Error(), "give this account at least view access to UniFi Network"})
+		c.say("read access", "", &failure{err.Error(), fixFor(err, "give this account at least view access to UniFi Network")})
+		return
+	}
+	if len(inv.Unread) > 0 {
+		var failed []string
+		for _, typ := range slices.Sorted(maps.Keys(inv.Unread)) {
+			failed = append(failed, typ+" ("+inv.Unread[typ]+")")
+		}
+		c.say("read access", "", &failure{
+			"UniFi failed to list " + strings.Join(failed, ", ") + "; a run captures everything else",
+			serverLog,
+		})
 		return
 	}
 	unread := 0
