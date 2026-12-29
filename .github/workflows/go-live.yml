@@ -55,7 +55,7 @@ jobs:
           set -euo pipefail
           types='^TestTypes$'
           devices='^TestDevice'
-          safety='^Test(TwoUIEdits|UIEditWhile|ConflictBeside|CodeRemoves|BulkDeletion|DeletingEvery|CollectionThat|DryRun|ChangedSecret|NewWLAN|Paging)'
+          safety='^Test(TwoUIEdits|UIEditWhile|ConflictBeside|CodeRemoves|BulkDeletion|DeletingEvery|CollectionThat|DryRun|ChangedSecret|NewWLAN|Paging|Apply|ConflictThen|MissingSecret|Unsupported|Upgrade|SettingThat|UIEditBetween)'
           # "rest" skips the other shards, so a new test always lands somewhere.
           case "$SHARD" in
             types) select=(-run "$types") ;;

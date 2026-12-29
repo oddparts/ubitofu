@@ -44,6 +44,7 @@ var (
 	lineName        string
 	controllers     *testkit.Shared
 	ubitofuBin      string
+	captureBin      string
 	providerVersion string
 	artifactRoot    string
 	// tofuEnv makes every tofu install the provider from one local mirror.
@@ -94,7 +95,8 @@ func setup(m *testing.M) (int, error) {
 	defer func() { _ = os.RemoveAll(tmp) }()
 
 	ubitofuBin = filepath.Join(tmp, "ubitofu")
-	build := exec.Command("go", "build", "-o", ubitofuBin, "./cmd/ubitofu")
+	captureBin = filepath.Join(tmp, "ubitofu-capture")
+	build := exec.Command("go", "build", "-o", tmp+string(filepath.Separator), "./cmd/ubitofu", "./cmd/ubitofu-capture")
 	build.Dir = ".."
 	if out, err := build.CombinedOutput(); err != nil {
 		return 0, fmt.Errorf("build ubitofu: %w\n%s", err, out)
