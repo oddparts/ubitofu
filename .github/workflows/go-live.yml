@@ -29,6 +29,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # A repository variable that points the image tests at a registry mirror.
+  UNIFI_TEST_REGISTRY_MIRROR: ${{ vars.UNIFI_TEST_REGISTRY_MIRROR }}
+
 jobs:
   # One commit of each for the whole night: main can move between its jobs.
   refs:
