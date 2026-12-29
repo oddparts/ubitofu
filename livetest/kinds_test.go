@@ -58,6 +58,21 @@ func passphrase(name string) string {
 	return p
 }
 
+// end is one side of a firewall policy that matches everything in a zone.
+func end(zone string) object {
+	return object{"zone_id": zone, "matching_target": "ANY", "port_matching_type": "ANY", "match_opposite_ports": false}
+}
+
+func monitors(target string, latency int) []object {
+	return []object{{
+		"type": "ICMP", "target": target, "interval": 10, "time_period": 60,
+		"alert": object{"threshold_policy": "any", "latency_threshold": latency, "loss_threshold": 5},
+	}, {
+		"type": "DNS", "target": "198.51.100.53", "domain": "example.com", "interval": 10, "time_period": 60,
+		"alert": object{"threshold_policy": "any", "loss_threshold": 20},
+	}}
+}
+
 func says(attr, value string) string {
 	return `(?m)^\s*` + attr + `\s*=\s*"` + regexp.QuoteMeta(value) + `"`
 }
@@ -98,9 +113,6 @@ var (
 	}, renamed}
 
 	policies = kind{"unifi_firewall_policy", "v2/firewall-policies", func(s site, name string, n int) object {
-		end := func(zone string) object {
-			return object{"zone_id": zone, "matching_target": "ANY", "port_matching_type": "ANY", "match_opposite_ports": false}
-		}
 		return object{
 			"name": name, "action": "BLOCK", "enabled": true, "ip_version": "BOTH", "protocol": "all", "logging": false,
 			"create_allow_respond": false, "connection_state_type": "ALL", "connection_states": []string{},
@@ -144,7 +156,40 @@ var (
 		return object{"name": name, "forward": "all", "native_networkconf_id": s.lan()}
 	}, renamed}
 
-	allKinds = []kind{networks, wlans, firewallGroups, zones, policies, portForwards, clients, dnsRecords, portProfiles}
+	aclRules = kind{"unifi_acl_rule", "v2/acl-rules", func(s site, name string, n int) object {
+		return object{
+			"name": name, "enabled": true, "type": "IPV4", "action": "BLOCK", "acl_index": n, "ip_acl_protocol": "TCP",
+			"specific_enforcers": []string{}, "traffic_source": object{"type": "NETWORK", "network_ids": []string{s.lan()}},
+			"traffic_destination": object{"type": "IP_OR_SUBNET", "ips_or_subnets": []string{fmt.Sprintf("192.0.2.%d", n)}},
+		}
+	}, func(int) (object, []string) {
+		return object{"action": "ALLOW", "acl_index": 20}, []string{
+			says("action", "ALLOW"), `(?m)^\s*rule_index\s*=\s*20$`, `network_ids\s*=\s*\[unifi_network\.`,
+		}
+	}}
+
+	qosRules = kind{"unifi_qos_rule", "v2/qos-rules", func(s site, name string, n int) object {
+		return object{
+			"name": name, "enabled": true, "objective": "LIMIT", "download_limit_kbps": 1000 * n, "download_burst": "OFF",
+			"upload_burst": "OFF", "schedule": object{"mode": "ALWAYS", "time_all_day": false},
+			"source":      object{"matching_target": "NETWORK", "network_ids": []string{s.lan()}},
+			"destination": object{"matching_target": "ANY", "port_matching_type": "ANY"},
+		}
+	}, func(int) (object, []string) {
+		return object{"download_limit_kbps": 7000, "download_burst": "SHORT"}, []string{
+			`(?m)^\s*download_limit_kbps\s*=\s*7000$`, says("download_burst", "SHORT"), `network_ids\s*=\s*\[unifi_network\.`,
+		}
+	}}
+
+	wanSLAs = kind{"unifi_wan_sla", "v2/wan-slas", func(_ site, name string, n int) object {
+		return object{"name": name, "monitor_health_type": "ALL", "monitors": monitors(fmt.Sprintf("192.0.2.%d", n), 100)}
+	}, func(n int) (object, []string) {
+		return object{"monitors": monitors(fmt.Sprintf("192.0.2.%d", n), 250)}, []string{`latency_threshold\s*=\s*250`}
+	}}
+
+	allKinds = []kind{
+		networks, wlans, firewallGroups, zones, policies, portForwards, clients, dnsRecords, portProfiles, aclRules, qosRules, wanSLAs,
+	}
 )
 
 // importID is what the module imports an object of this kind by.
