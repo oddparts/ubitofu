@@ -32,3 +32,5 @@ tofu.plan
 # mutmut working directory (generated per run, not committed)
 mutants/
 docs/superpowers/
+live-artifacts/
+livetest/artifacts/
