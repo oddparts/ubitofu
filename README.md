@@ -72,11 +72,11 @@ password_ref = "UNIFI_PASSWORD"
 Credential sources may be `env` or `op`. With `op`, set `op_vault` and use a
 1Password reference for the corresponding `*_ref` setting.
 
-## Start a new module: `init`
+## Start a new module: `init` and `doctor`
 
-`init` is in the Go ubitofu, which is not released yet.
+These two commands are in the Go ubitofu, which is not released yet.
 
-It writes `providers.tf`, `ubitofu.toml` and `.gitignore` into an empty
+`init` writes `providers.tf`, `ubitofu.toml` and `.gitignore` into an empty
 directory. It never overwrites a file and never takes a secret: a credential is
 named by an environment variable or a 1Password `op://` reference.
 
@@ -85,6 +85,7 @@ ubitofu init --dir network --url https://controller.example.test
 cd network
 export UNIFI_API_KEY=...   # the provider reads it, and so does ubitofu
 tofu init
+ubitofu doctor
 ubitofu generate
 ```
 
@@ -94,6 +95,13 @@ a site other than `default`, `--api-key-ref` and `--password-ref` name another
 variable or an `op://` reference, and `--insecure` accepts a self-signed
 certificate. With an `op://` reference, `providers.tf` says how to give the
 provider the same credential through `op run`.
+
+`doctor` checks the config, the OpenTofu version, write access to the working
+directory, the provider version in the lock file, what `tofu plan` needs for the
+provider, then TLS and reachability, login, and that the login can list every
+collection ubitofu reads. It only reads from UniFi, never prints a secret, and
+prints one fix for each failure. It exits 0 when every check passes, 1 when one
+fails and 2 on a usage or config error.
 
 ## Command surface
 

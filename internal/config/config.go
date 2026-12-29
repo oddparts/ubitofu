@@ -232,6 +232,19 @@ func CheckURL(raw string) error {
 // name; anything else may be a pasted secret.
 func IsEnvName(ref string) bool { return envName.MatchString(ref) }
 
+// Redact cuts the credentials from text someone else worded.
+func (c Config) Redact(text string) string {
+	for _, secret := range []Secret{c.APIKey, c.Password} {
+		if secret != "" {
+			text = strings.ReplaceAll(text, string(secret), "[redacted]")
+		}
+	}
+	return text
+}
+
+// ErrUnset is a credential variable that the environment lacks.
+var ErrUnset = errors.New("is unset or empty")
+
 func credential(name, source, ref string, dst *Secret, lookupEnv func(string) (string, bool)) error {
 	if source != "env" && source != "op" {
 		return fmt.Errorf(`%s_source must be "env" or "op"`, name)
@@ -249,7 +262,7 @@ func credential(name, source, ref string, dst *Secret, lookupEnv func(string) (s
 		if envName.MatchString(ref) {
 			variable = "environment variable " + ref
 		}
-		return fmt.Errorf("%s is unset or empty", variable)
+		return fmt.Errorf("%s %w", variable, ErrUnset)
 	}
 	*dst = Secret(value)
 	return nil

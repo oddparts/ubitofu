@@ -34,6 +34,7 @@ const (
 
 const usage = `usage:
   ubitofu init --url URL [--dir DIR]
+  ubitofu doctor
   ubitofu reconcile [--dry-run] [--detailed-exitcode] [--allow-delete ADDRESS]...
   ubitofu generate
   ubitofu --version
@@ -44,7 +45,7 @@ flags:
 const exitCodes = `
 exit codes:
   0  done
-  1  error: controller, tofu, disk
+  1  error: controller, tofu, disk; or a doctor check failed
   2  usage or config error
   3  something needs a person; other objects may have been captured
   4  changes are pending, nothing needs a person (only with --detailed-exitcode)
@@ -98,7 +99,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		flags.StringVar(&opts.configPath, "config", "ubitofu.toml", "config `file`")
 		flags.DurationVar(&opts.timeout, "timeout", 10*time.Minute, "give up after this long")
 	}
-	if command != "init" {
+	if command != "init" && command != "doctor" {
 		flags.StringVar(&opts.format, "format", "human", "report format: human or json")
 		flags.StringVar(&opts.output, "output", "-", "report `file`, - for standard output")
 		flags.BoolVar(&opts.verbose, "verbose", false, "say more")
@@ -151,14 +152,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	switch {
 	case command == "":
-		return misuse("expected a command first: init, reconcile or generate")
+		return misuse("expected a command first: init, doctor, reconcile or generate")
 	case slices.Contains([]string{"rekey", "check", "inspect", "health"}, command):
 		return misuse("%s was removed; the 0.11 releases still have it", command)
-	case !slices.Contains([]string{"init", "reconcile", "generate"}, command):
+	case !slices.Contains([]string{"init", "doctor", "reconcile", "generate"}, command):
 		return misuse("unknown command %q", command)
 	case flags.NArg() > 0:
 		return misuse("unexpected argument %q", flags.Arg(0))
-	case command != "init" && opts.format != "human" && opts.format != "json":
+	case command != "init" && command != "doctor" && opts.format != "human" && opts.format != "json":
 		return misuse("--format must be human or json")
 	case command != "init" && opts.timeout <= 0:
 		return misuse("--timeout must be positive")
@@ -166,7 +167,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return misuse("--detailed-exitcode needs --dry-run")
 	}
 
-	if command == "init" {
+	switch command {
+	case "init":
 		if err := scaffold.check(); err != nil {
 			return misuse("init: %v", err)
 		}
@@ -176,6 +178,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return fail(exitError, "init: %v", err)
 		}
 		return exitOK
+	case "doctor":
+		ctx, cancel := context.WithTimeout(ctx, opts.timeout)
+		defer cancel()
+		return doctor(ctx, opts.configPath, client.New, stdout)
 	}
 
 	cfg, err := config.Load(opts.configPath, os.LookupEnv)

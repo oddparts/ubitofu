@@ -97,12 +97,7 @@ func onlyNew(m *module.Module) error {
 
 // redact cuts the credentials from an error the controller client worded.
 func redact(err error, cfg config.Config) error {
-	text := err.Error()
-	for _, secret := range []config.Secret{cfg.APIKey, cfg.Password} {
-		if secret != "" {
-			text = strings.ReplaceAll(text, string(secret), "[redacted]")
-		}
-	}
+	text := cfg.Redact(err.Error())
 	if text == err.Error() {
 		return err
 	}
