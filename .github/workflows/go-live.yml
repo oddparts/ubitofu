@@ -1,5 +1,6 @@
 # The Go ubitofu against real controllers: the built binary, OpenTofu and the
-# released provider (livetest/). Dispatch only, until it has been green once.
+# released provider, or unreleased commits of it and of go-unifi (livetest/).
+# Dispatch only, until it has been green once.
 name: go-live
 
 on:
@@ -12,6 +13,14 @@ on:
         default: both
       run:
         description: go test -run pattern; empty runs every shard
+        type: string
+        default: ""
+      provider_ref:
+        description: terraform-provider-unifi branch or commit to build; empty tests the release
+        type: string
+        default: ""
+      sdk_ref:
+        description: go-unifi branch or commit to build both against; empty keeps the ones they pin
         type: string
         default: ""
 
@@ -43,12 +52,41 @@ jobs:
       - name: Install unifi-emu-herder
         id: herder
         uses: oddparts/unifi-emu/.github/actions/install-herder@ae204cc4e58b1fe50ab8023a465f10ca3f2b642a # v0.7.0
+      # A released provider has its SDK built in, so a new SDK needs its source.
+      - name: Choose the provider commit
+        id: provider
+        if: inputs.provider_ref != '' || inputs.sdk_ref != ''
+        env:
+          REF: ${{ inputs.provider_ref }}
+        run: |
+          released=$(sed -n 's/^PROVIDER_VERSION = "\(.*\)"$/\1/p' tests/controllertest/pins.py)
+          echo "ref=${REF:-v$released}" >> "$GITHUB_OUTPUT"
+          echo "dir=$GITHUB_WORKSPACE/live-src/provider" >> "$GITHUB_OUTPUT"
+      # Where the repositories are private, the job's own token reads only this one.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.provider.outputs.ref != ''
+        with:
+          repository: oddparts/terraform-provider-unifi
+          ref: ${{ steps.provider.outputs.ref }}
+          token: ${{ secrets.SOURCE_READ_TOKEN || github.token }}
+          persist-credentials: false
+          path: live-src/provider
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.sdk_ref != ''
+        with:
+          repository: oddparts/go-unifi
+          ref: ${{ inputs.sdk_ref }}
+          token: ${{ secrets.SOURCE_READ_TOKEN || github.token }}
+          persist-credentials: false
+          path: live-src/go-unifi
       - name: Run the live tests
         working-directory: livetest
         env:
           UNIFI_LIVE_LINE: ${{ matrix.line }}
           UNIFI_LIVE_ARTIFACTS: ${{ github.workspace }}/live-artifacts
           UNIFI_TEST_HERDER_BIN: ${{ steps.herder.outputs.path }}
+          UNIFI_LIVE_PROVIDER_DIR: ${{ steps.provider.outputs.dir }}
+          UNIFI_LIVE_SDK_DIR: ${{ inputs.sdk_ref != '' && format('{0}/live-src/go-unifi', github.workspace) || '' }}
           SHARD: ${{ matrix.shard }}
           RUN_PATTERN: ${{ inputs.run }}
         run: |
