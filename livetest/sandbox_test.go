@@ -376,7 +376,7 @@ func (s *Sandbox) Plan() map[string]Change {
 			}
 		}
 		for name, before := range rc.Change.Before {
-			if !slices.Contains(c.Unknown, name) && !reflect.DeepEqual(before, rc.Change.After[name]) {
+			if !sameKnown(before, rc.Change.After[name], rc.Change.Unknown[name]) {
 				c.Attrs = append(c.Attrs, name)
 			}
 		}
@@ -385,6 +385,25 @@ func (s *Sandbox) Plan() map[string]Change {
 		out[rc.Address] = c
 	}
 	return out
+}
+
+// sameKnown compares two planned values, leaving out what is not known until apply.
+func sameKnown(before, after, unknown any) bool {
+	if unknown == true {
+		return true
+	}
+	was, ok := before.(map[string]any)
+	now, ok2 := after.(map[string]any)
+	members, _ := unknown.(map[string]any)
+	if !ok || !ok2 || len(members) == 0 {
+		return reflect.DeepEqual(before, after)
+	}
+	for name, value := range was {
+		if !sameKnown(value, now[name], members[name]) {
+			return false
+		}
+	}
+	return true
 }
 
 // Clean fails if the plan holds anything but the allowed differences and those
