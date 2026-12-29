@@ -90,6 +90,8 @@ func TestAdoptable(t *testing.T) {
 		{"unifi_firewall_policy", `{"predefined":false,"destination":{"matching_target":"app"}}`, false},
 		{"unifi_firewall_zone", `{"default_zone":false}`, true},
 		{"unifi_firewall_zone", `{"default_zone":true}`, false},
+		{"unifi_schedule_task", `{"action":"upgrade"}`, true},
+		{"unifi_schedule_task", `{"action":"other"}`, false},
 		{"unifi_account", `{}`, false},
 		{"unifi_power_supervisor", `{}`, false},
 		{"unifi_global_config_network", `{}`, false},

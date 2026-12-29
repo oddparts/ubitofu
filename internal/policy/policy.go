@@ -114,6 +114,9 @@ func is(key string, want bool) func(map[string]any) bool {
 	return func(r map[string]any) bool { return r[key] == want }
 }
 
+// UniFi lists its own tasks, such as backups, but the provider only has upgrades.
+func upgradesFirmware(r map[string]any) bool { return r["action"] == "upgrade" }
+
 func hasFixedIP(r map[string]any) bool {
 	ip, _ := r["fixed_ip"].(string)
 	return ip != ""
@@ -166,7 +169,7 @@ var table = map[string]Policy{
 	"unifi_power_supervisor": {Endpoint: v2 + "power-supervisors", Adoption: Never, Key: []string{"device_mac"}},
 	"unifi_radius_profile":   {Endpoint: "rest/radiusprofile"},
 	"unifi_radius_user":      {Endpoint: "rest/account"},
-	"unifi_schedule_task":    {Endpoint: "rest/scheduletask"},
+	"unifi_schedule_task":    {Endpoint: "rest/scheduletask", filter: upgradesFirmware},
 	"unifi_setting": {
 		Endpoint: "get/setting", ImportID: "{site}", Adoption: ByGenerate, Deletion: Ask,
 		Key: []string{"site"}, filter: every,
