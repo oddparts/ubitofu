@@ -132,6 +132,14 @@ jobs:
         run: |
           .venv/bin/python ci/go_release.py v0.0.0 "$RUNNER_TEMP/dist"
           test "$("$RUNNER_TEMP/dist/ubitofu_0.0.0_linux_amd64" --version)" = "ubitofu v0.0.0"
+      - name: Install the Linux wheel
+        env:
+          UV_TOOL_DIR: ${{ runner.temp }}/tools
+          UV_TOOL_BIN_DIR: ${{ runner.temp }}/bin
+        run: |
+          "$HOME/.local/bin/uv" tool install --no-build "$RUNNER_TEMP"/dist/wheels/ubitofu-0.0.0-*-manylinux_*_x86_64.whl
+          test "$("$UV_TOOL_BIN_DIR/ubitofu" --version)" = "ubitofu v0.0.0"
+          "$HOME/.local/bin/uv" tool list | grep -qx 'ubitofu v0.0.0'
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.15.0
