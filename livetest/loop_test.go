@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"sync"
@@ -338,35 +339,87 @@ func TestConflictThenApply(t *testing.T) {
 // Rule 1: a new object whose secret nobody has supplied stops the apply, and
 // supplying it must not change the secret in UniFi.
 func TestMissingSecretThenApply(t *testing.T) {
-	g := newGroups(t, 2)
-	secret := passphrase("alpha-radius")
-	id := idOf(g.ui.create(t, "rest/account", object{"name": "alpha-user", "x_password": secret}))
-	g.s.Secrets["alpha"] = secret
-	r := g.s.Run("reconcile")
-	at := g.s.Address("unifi_radius_user", id)
-	if r.Code != 3 || at == "" || !has(r.reason("secret_variable_needed"), at) {
-		t.Fatalf("exit %d, want 3 asking for the password of %q: %s", r.Code, at, scrub(string(r.Raw)))
+	radiusServer := func(port int, secret string) []object {
+		return []object{{"ip": "192.0.2.10", "port": port, "x_secret": secret}}
 	}
-	if g.s.gate() {
-		t.Error("the apply was let through without the secret")
+	// One case per attribute the provider requires and marks sensitive. A VPN
+	// client is missing: ubitofu cannot take one without its optional private key.
+	for _, c := range []struct {
+		typ, collection string
+		body            func(s site, secret string) object
+		stored          func(object) any
+	}{
+		{"unifi_radius_user", "rest/account", func(_ site, secret string) object {
+			return object{"name": "alpha-user", "x_password": secret}
+		}, func(o object) any { return o["x_password"] }},
+		{"unifi_hotspot_op", "rest/hotspotop", func(_ site, secret string) object {
+			return object{"name": "alpha-operator", "x_password": secret}
+		}, func(o object) any { return o["x_password"] }},
+		{"unifi_radius_profile", "rest/radiusprofile", func(_ site, secret string) object {
+			return object{
+				"name": "alpha-profile", "accounting_enabled": true,
+				"auth_servers": radiusServer(1812, secret), "acct_servers": radiusServer(1813, secret),
+			}
+		}, func(o object) any {
+			return []any{field(o["auth_servers"], "x_secret"), field(o["acct_servers"], "x_secret")}
+		}},
+		{"unifi_vpn_server", "rest/networkconf", func(s site, secret string) object {
+			return object{
+				"name": "alpha-l2tp", "purpose": "remote-user-vpn", "vpn_type": "l2tp-server", "enabled": true,
+				"ip_subnet": "10.99.230.1/24", "l2tp_interface": "wan", "l2tp_local_wan_ip": "any",
+				"radiusprofile_id": s.first("rest/radiusprofile", nil), "x_ipsec_pre_shared_key": secret,
+			}
+		}, func(o object) any { return o["x_ipsec_pre_shared_key"] }},
+		{"unifi_wlan", wlans.collection, func(s site, secret string) object {
+			o := wlans.create(s, "alpha-ppsk", 1)
+			o["private_preshared_keys_enabled"] = true
+			o["private_preshared_keys"] = []object{{"password": secret, "networkconf_id": s.lan()}}
+			return o
+		}, func(o object) any { return field(o["private_preshared_keys"], "password") }},
+	} {
+		t.Run(c.typ, func(t *testing.T) {
+			g := newGroups(t, 2)
+			secret := passphrase("alpha-" + kebab(kind{typ: c.typ}))
+			id := idOf(g.ui.create(t, c.collection, c.body(site{t, g.ui}, secret)))
+			before := c.stored(g.ui.get(t, c.collection, id))
+			g.s.Secrets["alpha"] = secret
+			r := g.s.Run("reconcile")
+			at := g.s.Address(c.typ, id)
+			if r.Code != 3 || at == "" || !has(r.reason("secret_variable_needed"), at) {
+				t.Fatalf("exit %d, want 3 asking for the secret of %q: %s", r.Code, at, scrub(string(r.Raw)))
+			}
+			if g.s.gate() {
+				t.Error("the apply was let through without the secret")
+			}
+			n := len(g.s.Provider.Requests(0))
+			if g.s.tryApply() {
+				t.Error("tofu applied without the secret")
+			}
+			if w := writes(g.s.Provider.Requests(n)); len(w) > 0 {
+				t.Errorf("the failed apply wrote: %v", w)
+			}
+			g.s.supply()
+			if !g.s.gate() {
+				t.Fatal("still refused with the secret supplied")
+			}
+			g.s.Apply()
+			g.s.Settle()
+			if !reflect.DeepEqual(c.stored(g.ui.get(t, c.collection, id)), before) {
+				t.Error("the apply changed the secret in UniFi")
+			}
+			g.s.Clean("after supplying the secret", g.noise)
+		})
 	}
-	n := len(g.s.Provider.Requests(0))
-	if g.s.tryApply() {
-		t.Error("tofu applied without the secret")
+}
+
+// field is one member of the first object in a list.
+func field(list any, name string) any {
+	if l, _ := list.([]any); len(l) > 0 {
+		if o, ok := l[0].(object); ok {
+			return o[name]
+		}
 	}
-	if w := writes(g.s.Provider.Requests(n)); len(w) > 0 {
-		t.Errorf("the failed apply wrote: %v", w)
-	}
-	g.s.supply()
-	if !g.s.gate() {
-		t.Fatal("still refused with the secret supplied")
-	}
-	g.s.Apply()
-	g.s.Settle()
-	if got := g.ui.get(t, "rest/account", id)["x_password"]; got != secret {
-		t.Error("the apply changed the password in UniFi")
-	}
-	g.s.Clean("after supplying the secret", g.noise)
+	return nil
 }
 
 // Rule 1: a change ubitofu cannot write stops the apply until a person makes the
