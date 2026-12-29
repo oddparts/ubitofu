@@ -1,6 +1,6 @@
 {
  "schema": "dev.ubitofu.receipt",
- "version": 2,
+ "version": 1,
  "outcome": {
   "command": "reconcile",
   "changed": true,
@@ -14,8 +14,13 @@
     "type": "unifi_network",
     "import_id": "65bb",
     "attribute_paths": [],
+    "source_path": null,
     "message": "A new object in UniFi may be a managed one under a new id, so it was not added.",
-    "next": "See the items for the missing objects of this type."
+    "next": "See the items for the missing objects of this type.",
+    "subject": {
+     "kind": "resource",
+     "identifier": "unifi_network"
+    }
    },
    {
     "severity": "blocking",
@@ -24,8 +29,13 @@
     "type": "unifi_wlan",
     "import_id": "65cc",
     "attribute_paths": [],
+    "source_path": null,
     "message": "the provider could not read it.",
-    "next": "It was not added. Fix what the message says, or write its resource block by hand, then run again."
+    "next": "It was not added. Fix what the message says, or write its resource block by hand, then run again.",
+    "subject": {
+     "kind": "resource",
+     "identifier": "unifi_wlan"
+    }
    },
    {
     "severity": "blocking",
@@ -40,8 +50,10 @@
     ],
     "old": "a",
     "new": "b",
+    "source_path": null,
     "message": "The code and UniFi were both changed, to different values.",
-    "next": "Copy UniFi's value into the code, or set UniFi to the code's value, then run again."
+    "next": "Copy UniFi's value into the code, or set UniFi to the code's value, then run again.",
+    "subject": null
    },
    {
     "severity": "info",
@@ -55,24 +67,29 @@
     ],
     "old": "x",
     "new": "y",
-    "message": "Changed in UniFi, but not written: this object has another item that needs you first."
+    "source_path": null,
+    "message": "Changed in UniFi, but not written: this object has another item that needs you first.",
+    "subject": null
    },
    {
     "severity": "blocking",
     "reason_code": "edit_refused",
     "address": "unifi_dns_record.used",
     "attribute_paths": [],
-    "file": "dns.tf",
+    "source_path": "dns.tf",
     "line": 2,
     "message": "not deleted: still used.",
-    "next": "Fix what the message says, then run again. If it should not be deleted, recreate it in UniFi."
+    "next": "Fix what the message says, then run again. If it should not be deleted, recreate it in UniFi.",
+    "subject": null
    },
    {
     "severity": "info",
     "reason_code": "controller_resource_deleted",
     "address": "unifi_firewall_group.old",
     "attribute_paths": [],
-    "message": "Deleted in UniFi. Removed from the code."
+    "source_path": null,
+    "message": "Deleted in UniFi. Removed from the code.",
+    "subject": null
    },
    {
     "severity": "blocking",
@@ -84,10 +101,11 @@
       "secret"
      ]
     ],
-    "file": "reconciled_new.tf",
+    "source_path": "reconciled_new.tf",
     "line": 1,
     "message": "The new object needs a secret, which the code reads from var.network_guest_secret.",
-    "next": "Set TF_VAR_network_guest_secret to the secret before you run tofu plan or apply."
+    "next": "Set TF_VAR_network_guest_secret to the secret before you run tofu plan or apply.",
+    "subject": null
    },
    {
     "severity": "info",
@@ -97,9 +115,10 @@
     "import_id": "65aa",
     "name": "Guest",
     "attribute_paths": [],
-    "file": "reconciled_new.tf",
+    "source_path": "reconciled_new.tf",
     "line": 1,
-    "message": "New in UniFi. Added to the code."
+    "message": "New in UniFi. Added to the code.",
+    "subject": null
    },
    {
     "severity": "info",
@@ -114,9 +133,10 @@
     ],
     "old": "10.0.0.2",
     "new": null,
-    "file": "main.tf",
+    "source_path": "main.tf",
     "line": 4,
-    "message": "Changed in UniFi. Removed from the code."
+    "message": "Changed in UniFi. Removed from the code.",
+    "subject": null
    },
    {
     "severity": "info",
@@ -130,16 +150,19 @@
     ],
     "old": "lan",
     "new": "\u003coffice\u003e",
-    "file": "main.tf",
+    "source_path": "main.tf",
     "line": 4,
-    "message": "Changed in UniFi. Written to the code."
+    "message": "Changed in UniFi. Written to the code.",
+    "subject": null
    },
    {
     "severity": "warning",
     "reason_code": "pending_create",
     "address": "unifi_network.new",
     "attribute_paths": [],
-    "message": "In the code but not in UniFi yet. The next tofu apply creates it."
+    "source_path": null,
+    "message": "In the code but not in UniFi yet. The next tofu apply creates it.",
+    "subject": null
    },
    {
     "severity": "blocking",
@@ -152,10 +175,11 @@
     ],
     "old": "p",
     "new": "q",
-    "file": "p.tf",
+    "source_path": "p.tf",
     "line": 7,
     "message": "not changed: the value is computed by an expression. Set it to \"q\" by hand, or change it back in UniFi.",
-    "next": "Make the code match UniFi by hand, or change it back in UniFi, then run again."
+    "next": "Make the code match UniFi by hand, or change it back in UniFi, then run again.",
+    "subject": null
    },
    {
     "severity": "info",
@@ -168,23 +192,29 @@
     ],
     "old": "off",
     "new": "on",
-    "message": "Changed in UniFi, but not written: this object has another item that needs you first."
+    "source_path": null,
+    "message": "Changed in UniFi, but not written: this object has another item that needs you first.",
+    "subject": null
    },
    {
     "severity": "blocking",
     "reason_code": "controller_resource_deleted",
     "address": "unifi_setting.site",
     "attribute_paths": [],
+    "source_path": null,
     "message": "Deleted in UniFi. ubitofu never removes this kind of object from the code by itself.",
-    "next": "If that is right, remove its block and any import block from the code. If not, recreate it in UniFi."
+    "next": "If that is right, remove its block and any import block from the code. If not, recreate it in UniFi.",
+    "subject": null
    },
    {
     "severity": "blocking",
     "reason_code": "deletion_limit",
     "address": "unifi_wlan.gone",
     "attribute_paths": [],
+    "source_path": null,
     "message": "not deleted: 5 objects were deleted in UniFi, which is at or over the limit of 5. If that is right, rerun with --allow-delete unifi_wlan.gone.",
-    "next": "If the deletion is wrong, recreate the object in UniFi."
+    "next": "If the deletion is wrong, recreate the object in UniFi.",
+    "subject": null
    },
    {
     "severity": "warning",
@@ -195,7 +225,9 @@
       "passphrase"
      ]
     ],
-    "message": "UniFi did not return this secret, so it was not checked."
+    "source_path": null,
+    "message": "UniFi did not return this secret, so it was not checked.",
+    "subject": null
    },
    {
     "severity": "blocking",
@@ -206,10 +238,13 @@
       "radius_secret"
      ]
     ],
+    "source_path": null,
     "message": "This secret differs in UniFi. ubitofu never writes secrets into code.",
-    "next": "Put UniFi's secret where the code reads it (for a variable, TF_VAR_ and its name), or set UniFi back."
+    "next": "Put UniFi's secret where the code reads it (for a variable, TF_VAR_ and its name), or set UniFi back.",
+    "subject": null
    }
   ],
+  "input_digests": [],
   "payload": {
    "changed_paths": [
     "main.tf",

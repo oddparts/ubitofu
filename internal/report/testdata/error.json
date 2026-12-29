@@ -1,12 +1,13 @@
 {
  "schema": "dev.ubitofu.receipt",
- "version": 2,
+ "version": 1,
  "outcome": {
   "command": "reconcile",
   "changed": false,
   "blocked": false,
   "summary": "The run failed.",
   "items": [],
+  "input_digests": [],
   "payload": {
    "changed_paths": []
   }

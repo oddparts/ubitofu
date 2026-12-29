@@ -155,8 +155,8 @@ func TestExit(t *testing.T) {
 		plain, detailed int
 	}{
 		{"nothing", Report{}, 0, 0},
-		{"changes", Report{Changed: true, Decisions: []merge.Decision{change}}, 0, 2},
-		{"base file only", Report{Changed: true}, 0, 2},
+		{"changes", Report{Changed: true, Decisions: []merge.Decision{change}}, 0, 4},
+		{"base file only", Report{Changed: true}, 0, 4},
 		{"only coverage", Report{CoverageChanged: true}, 0, 0},
 		{"a person beats changes", Report{Changed: true, Decisions: []merge.Decision{change, person}}, 3, 3},
 		{"refused edit", Report{Decisions: []merge.Decision{change}, Refused: refused}, 3, 3},

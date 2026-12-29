@@ -60,7 +60,7 @@ func TestCommandAgainstController(t *testing.T) {
 		},
 		{
 			name: "userinfo", handler: listAll, url: "http://admin:" + key + "@127.0.0.1:1",
-			code: 1, want: "must not contain a user name or password",
+			code: 2, want: "must not contain a user name or password",
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

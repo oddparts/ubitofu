@@ -27,8 +27,9 @@ var version = "dev"
 const (
 	exitOK        = 0
 	exitError     = 1
-	exitPending   = 2
+	exitUsage     = 2
 	exitAttention = 3
+	exitPending   = 4
 )
 
 const usage = `usage:
@@ -42,9 +43,10 @@ flags:
 const exitCodes = `
 exit codes:
   0  done
-  1  error: usage, config, controller, tofu, disk
-  2  changes are pending, nothing needs a person (only with --detailed-exitcode)
+  1  error: controller, tofu, disk
+  2  usage or config error
   3  something needs a person; other objects may have been captured
+  4  changes are pending, nothing needs a person (only with --detailed-exitcode)
 `
 
 type options struct {
@@ -98,7 +100,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	flags.BoolVar(&showVersion, "version", false, "print the version and exit")
 	if command == "reconcile" {
 		flags.BoolVar(&opts.dryRun, "dry-run", false, "reconcile: report without writing")
-		flags.BoolVar(&opts.detailedExitCode, "detailed-exitcode", false, "reconcile: exit 2 when changes are pending; needs --dry-run")
+		flags.BoolVar(&opts.detailedExitCode, "detailed-exitcode", false, "reconcile: exit 4 when changes are pending; needs --dry-run")
 		flags.Func("allow-delete", "reconcile: allow removing the resource at `address`; repeatable", func(address string) error {
 			if address == "" {
 				return errors.New("empty address")
@@ -118,12 +120,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		})
 		_, _ = fmt.Fprint(w, exitCodes)
 	}
-	fail := func(format string, a ...any) int {
+	fail := func(code int, format string, a ...any) int {
 		_, _ = fmt.Fprintf(stderr, "ubitofu: "+format+"\n", a...)
-		return exitError
+		return code
 	}
 	misuse := func(format string, a ...any) int {
-		code := fail(format, a...)
+		code := fail(exitUsage, format, a...)
 		_, _ = fmt.Fprintln(stderr, `run "ubitofu --help" for usage`)
 		return code
 	}
@@ -141,6 +143,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	switch {
 	case command == "":
 		return misuse("expected a command first: reconcile or generate")
+	case slices.Contains([]string{"rekey", "check", "inspect", "health"}, command):
+		return misuse("%s was removed; the 0.11 releases still have it", command)
 	case !slices.Contains([]string{"reconcile", "generate"}, command):
 		return misuse("unknown command %q", command)
 	case flags.NArg() > 0:
@@ -155,7 +159,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	cfg, err := config.Load(opts.configPath, os.LookupEnv)
 	if err != nil {
-		return fail("config: %v", err)
+		return fail(exitUsage, "config: %v", err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, opts.timeout)
 	defer cancel()
@@ -166,7 +170,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	result, err := do(ctx, cfg, opts)
 	switch {
 	case err != nil:
-		return fail("%s: %v", command, err)
+		return fail(exitError, "%s: %v", command, err)
 	case result.attention:
 		return exitAttention
 	case result.pending && opts.detailedExitCode:

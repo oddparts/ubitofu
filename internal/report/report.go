@@ -73,7 +73,7 @@ func (r Report) Exit(detailed bool) int {
 	case slices.ContainsFunc(r.items(), func(i item) bool { return i.Severity == blocking }):
 		return 3
 	case detailed && r.Changed:
-		return 2
+		return 4
 	}
 	return 0
 }
@@ -89,10 +89,12 @@ type item struct {
 	Paths    [][]string      `json:"attribute_paths"` // never null: scripts compare it with []
 	Old      json.RawMessage `json:"old,omitempty"`
 	New      json.RawMessage `json:"new,omitempty"`
-	File     string          `json:"file,omitempty"`
+	File     string          `json:"-"`
+	Source   *string         `json:"source_path"` // File, or null
 	Line     int             `json:"line,omitempty"`
 	Message  string          `json:"message"`
 	Next     string          `json:"next,omitempty"`
+	Subject  *subject        `json:"subject"`
 
 	path     string
 	old, new value.Value
@@ -192,6 +194,9 @@ func (r Report) item(address, typ, importID, path, reason string) item {
 	if path != "" {
 		i.Paths = append(i.Paths, segments(path))
 	}
+	if address == "" && typ != "" {
+		i.Subject = &subject{"resource", typ}
+	}
 	if address != "" {
 		i.Address = &address
 		o := r.Objects[address]
@@ -255,13 +260,21 @@ type document struct {
 		Blocked bool   `json:"blocked"`
 		Summary string `json:"summary"`
 		Items   []item `json:"items"`
-		Payload struct {
+		// Always empty, for scripts that expect the field.
+		InputDigests []string `json:"input_digests"`
+		Payload      struct {
 			ChangedPaths []string `json:"changed_paths"`
 		} `json:"payload"`
 	} `json:"outcome"`
 	NotCovered      []finding `json:"not_covered"`
 	CoverageChanged bool      `json:"coverage_changed"`
 	Error           string    `json:"error,omitempty"`
+}
+
+// subject names the resource type of an item that has no address.
+type subject struct {
+	Kind       string `json:"kind"`
+	Identifier string `json:"identifier"`
 }
 
 type finding struct {
@@ -294,15 +307,22 @@ func (r Report) findings() []finding {
 	return out
 }
 
-// JSON renders version 2 of the machine output, with every item.
+// JSON renders the machine output, with every item. It keeps every field the
+// Python releases wrote, so the version stays 1.
 func (r Report) JSON() ([]byte, error) {
-	d := document{Schema: "dev.ubitofu.receipt", Version: 2}
+	d := document{Schema: "dev.ubitofu.receipt", Version: 1}
 	items := r.items()
 	d.Outcome.Command = cmp.Or(r.Command, "reconcile")
 	d.Outcome.Changed = r.Changed
 	d.Outcome.Blocked = slices.ContainsFunc(items, func(i item) bool { return i.Severity == blocking })
 	d.Outcome.Summary = r.summary(items)
 	d.Outcome.Items = append([]item{}, items...)
+	for i := range d.Outcome.Items {
+		if d.Outcome.Items[i].File != "" {
+			d.Outcome.Items[i].Source = &d.Outcome.Items[i].File
+		}
+	}
+	d.Outcome.InputDigests = []string{}
 	d.Outcome.Payload.ChangedPaths = append([]string{}, r.ChangedPaths...)
 	slices.Sort(d.Outcome.Payload.ChangedPaths)
 	d.NotCovered = r.findings()

@@ -5,7 +5,9 @@ package config
 
 import (
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,7 +42,10 @@ func TestLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	bundle := filepath.Join(t.TempDir(), "ca.pem")
-	if err := os.WriteFile(bundle, nil, 0o600); err != nil {
+	srv := httptest.NewTLSServer(nil)
+	srv.Close()
+	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+	if err := os.WriteFile(bundle, cert, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	def := Config{
@@ -124,6 +129,7 @@ func TestLoadErrors(t *testing.T) {
 		{"classic without source", base + "dialect = \"classic\"\nusername = \"a\"\n", "password_source must be"},
 		{"ca without verify", base + apiKey + "verify_tls = false\nca_bundle = \"/nonexistent\"\n", "cannot be used when verify_tls is false"},
 		{"ca missing", base + apiKey + "ca_bundle = \"/nonexistent\"\n", "existing regular file"},
+		{"ca not a certificate", base + apiKey + "ca_bundle = \"config.go\"\n", "must hold a PEM certificate"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

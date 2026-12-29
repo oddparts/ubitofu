@@ -7,6 +7,7 @@ package config
 
 import (
 	"cmp"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -201,6 +202,9 @@ func (c *Config) validate(lookupEnv func(string) (string, bool)) error {
 		}
 		if info, err := os.Stat(c.CABundle); err != nil || !info.Mode().IsRegular() {
 			return errors.New("ca_bundle must name an existing regular file")
+		}
+		if pem, err := os.ReadFile(c.CABundle); err != nil || !x509.NewCertPool().AppendCertsFromPEM(pem) {
+			return errors.New("ca_bundle must hold a PEM certificate")
 		}
 	}
 	switch c.Dialect {
