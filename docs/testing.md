@@ -171,6 +171,10 @@ the main branches of all three. It reads the other two repositories from GitHub.
 To test a commit that is not there yet, run `livetest/push-source.sh <checkout>
 <commit>` and give the workflow the `live-src/` branch it prints.
 
+A night that passed on every controller proposes `compat.json`, which lists the
+controller images and the versions of all three it tested. One pull request is
+rewritten each time. A failing night changes nothing.
+
 ## Mutation testing
 
 Full mutation testing runs only in CI on the canonical forge. Do not start a

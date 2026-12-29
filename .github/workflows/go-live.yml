@@ -29,17 +29,38 @@ on:
 permissions:
   contents: read
 
-env:
-  PROVIDER_REF: ${{ inputs.provider_ref || (github.event_name == 'schedule' && 'main') || '' }}
-  SDK_REF: ${{ inputs.sdk_ref || (github.event_name == 'schedule' && 'main') || '' }}
-
 jobs:
+  # One commit of each for the whole night: main can move between its jobs.
+  refs:
+    if: github.event_name != 'schedule' || github.server_url != 'https://github.com'
+    runs-on: ubuntu-latest
+    outputs:
+      provider: ${{ steps.refs.outputs.provider }}
+      sdk: ${{ steps.refs.outputs.sdk }}
+    steps:
+      - id: refs
+        env:
+          EVENT: ${{ github.event_name }}
+          PROVIDER_REF: ${{ inputs.provider_ref }}
+          SDK_REF: ${{ inputs.sdk_ref }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = schedule ]; then
+            PROVIDER_REF=$(git ls-remote --exit-code https://github.com/oddparts/terraform-provider-unifi refs/heads/main | cut -f1)
+            SDK_REF=$(git ls-remote --exit-code https://github.com/oddparts/go-unifi refs/heads/main | cut -f1)
+          fi
+          printf 'provider=%s\nsdk=%s\n' "$PROVIDER_REF" "$SDK_REF" | tee -a "$GITHUB_OUTPUT"
+
   live:
+    needs: refs
     name: Network ${{ matrix.line }} / ${{ matrix.shard }}
     # The GitHub mirror would run the same schedule again.
     if: github.event_name != 'schedule' || github.server_url != 'https://github.com'
     runs-on: ${{ vars.CI_DOCKER_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 100
+    env:
+      PROVIDER_REF: ${{ needs.refs.outputs.provider }}
+      SDK_REF: ${{ needs.refs.outputs.sdk }}
     strategy:
       fail-fast: false
       # The docker runners are shared with every repository.
@@ -118,3 +139,30 @@ jobs:
         with:
           name: go-live-${{ matrix.line }}-${{ matrix.shard }}
           path: live-artifacts
+
+  # Runs only when every job above passed, so a failing night changes nothing.
+  compat:
+    name: Propose the compatibility list
+    needs: [refs, live]
+    if: github.event_name == 'schedule' && github.server_url != 'https://github.com'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The versions are counted from the release tags.
+          fetch-depth: 0
+          # A pull request opened with the job's own token starts no checks.
+          token: ${{ secrets.COMPAT_LIST_TOKEN || github.token }}
+      - name: Write compat.json and propose it
+        env:
+          TOKEN: ${{ secrets.COMPAT_LIST_TOKEN || github.token }}
+          PROVIDER: ${{ needs.refs.outputs.provider }}
+          SDK: ${{ needs.refs.outputs.sdk }}
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898062+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898062+github-actions[bot]@users.noreply.github.com
+        run: python3 ci/compat_list.py "$PROVIDER" "$SDK" --push
