@@ -47,6 +47,7 @@ const (
 	DeletionUnproven  = "stale_controller_observation"
 	DeletionLimit     = "deletion_limit"
 	NewObject         = "live_resource_new"
+	Reordered         = "live_order_change" // found outside Decide
 )
 
 // The brake holds every deletion once this many are seen in one run, unless

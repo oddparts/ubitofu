@@ -35,7 +35,10 @@ var words = map[string]wording{
 	},
 	merge.Unmanaged: {warning, "Changed in UniFi. The code does not set it and apply will not undo it, so it was not added.", ""},
 	merge.Ignored:   {info, "Changed in UniFi. It is in ignore_changes, so it was left alone.", ""},
-	merge.Held:      {info, "Changed in UniFi, but not written: this object has another item that needs you first.", ""},
+	merge.Reordered: {
+		warning, "Moved to another position in UniFi. The code does not set its position and apply will not undo it, so it was not written.", "",
+	},
+	merge.Held: {info, "Changed in UniFi, but not written: this object has another item that needs you first.", ""},
 	merge.UnstableKeys: {
 		blocking, "Entries of this list cannot be told apart (a name or index is missing or repeated).",
 		"Make them unique in UniFi and in the code, or edit the code by hand to match UniFi, then run again.",
@@ -115,6 +118,8 @@ func (i *item) word(d merge.Decision, verb string) {
 		i.Message += " " + done(verb, "Added to the code")
 	}
 	switch {
+	case d.Reason == merge.Reordered && d.Type == "unifi_firewall_policy":
+		i.Next = "To keep the order in the code, list the policies in a unifi_firewall_policy_order."
 	case d.Reason == merge.DeletionLimit:
 		i.Message = d.Message
 	case d.Reason == merge.Deleted && d.Kind == merge.Attention:

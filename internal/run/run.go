@@ -177,6 +177,7 @@ func reconcile(ctx context.Context, opts Options, rep *report.Report) error {
 	rep.Objects = code.describe(plan)
 	result := merge.Decide(input)
 	code.dropProviderOnly(&result)
+	result.Decisions = append(result.Decisions, reordered(plan)...)
 	warnUnused(opts, result.Decisions)
 
 	editor, refused := code.edit(result.Decisions)

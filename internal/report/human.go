@@ -211,7 +211,7 @@ func compared(i item) string {
 		return ""
 	}
 	was := "Code had: "
-	if i.Reason == merge.Unmanaged {
+	if i.Reason == merge.Unmanaged || i.Reason == merge.Reordered {
 		was = "Was: "
 	}
 	return was + shown(i.old) + ". UniFi has: " + shown(i.new) + "."
