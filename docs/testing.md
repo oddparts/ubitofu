@@ -161,7 +161,10 @@ checkout of terraform-provider-unifi, and `UNIFI_LIVE_SDK_DIR` at one of go-unif
 to build both the provider and ubitofu against it. The provider gets the version
 `999.0.0-g<commit>`. The first lines of the log name the commits, and
 every `tofu init` checks that it installed that build. The `go-live` workflow
-does the same for its `provider_ref` and `sdk_ref` inputs.
+does the same for its `provider_ref` and `sdk_ref` inputs, and every night for
+the main branches of all three. It reads the other two repositories from GitHub.
+To test a commit that is not there yet, run `livetest/push-source.sh <checkout>
+<commit>` and give the workflow the `live-src/` branch it prints.
 
 ## Mutation testing
 

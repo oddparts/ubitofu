@@ -1,9 +1,11 @@
 # The Go ubitofu against real controllers: the built binary, OpenTofu and the
 # released provider, or unreleased commits of it and of go-unifi (livetest/).
-# Dispatch only, until it has been green once.
+# Every night it tests the main branches of all three together.
 name: go-live
 
 on:
+  schedule:
+    - cron: "17 1 * * *"
   workflow_dispatch:
     inputs:
       line:
@@ -16,20 +18,26 @@ on:
         type: string
         default: ""
       provider_ref:
-        description: terraform-provider-unifi branch or commit to build; empty tests the release
+        description: terraform-provider-unifi commit, tag or live-src/ branch to build; empty tests the release
         type: string
         default: ""
       sdk_ref:
-        description: go-unifi branch or commit to build both against; empty keeps the ones they pin
+        description: go-unifi commit, tag or live-src/ branch to build both against; empty keeps the ones they pin
         type: string
         default: ""
 
 permissions:
   contents: read
 
+env:
+  PROVIDER_REF: ${{ inputs.provider_ref || (github.event_name == 'schedule' && 'main') || '' }}
+  SDK_REF: ${{ inputs.sdk_ref || (github.event_name == 'schedule' && 'main') || '' }}
+
 jobs:
   live:
     name: Network ${{ matrix.line }} / ${{ matrix.shard }}
+    # The GitHub mirror would run the same schedule again.
+    if: github.event_name != 'schedule' || github.server_url != 'https://github.com'
     runs-on: ${{ vars.CI_DOCKER_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 100
     strategy:
@@ -53,40 +61,26 @@ jobs:
         id: herder
         uses: oddparts/unifi-emu/.github/actions/install-herder@ae204cc4e58b1fe50ab8023a465f10ca3f2b642a # v0.7.0
       # A released provider has its SDK built in, so a new SDK needs its source.
-      - name: Choose the provider commit
-        id: provider
-        if: inputs.provider_ref != '' || inputs.sdk_ref != ''
-        env:
-          REF: ${{ inputs.provider_ref }}
+      - name: Fetch the provider and the SDK
+        id: source
+        if: env.PROVIDER_REF != '' || env.SDK_REF != ''
         run: |
+          set -euo pipefail
           released=$(sed -n 's/^PROVIDER_VERSION = "\(.*\)"$/\1/p' tests/controllertest/pins.py)
-          echo "ref=${REF:-v$released}" >> "$GITHUB_OUTPUT"
-          echo "dir=$GITHUB_WORKSPACE/live-src/provider" >> "$GITHUB_OUTPUT"
-      # Where the repositories are private, the job's own token reads only this one.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.provider.outputs.ref != ''
-        with:
-          repository: oddparts/terraform-provider-unifi
-          ref: ${{ steps.provider.outputs.ref }}
-          token: ${{ secrets.SOURCE_READ_TOKEN || github.token }}
-          persist-credentials: false
-          path: live-src/provider
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: inputs.sdk_ref != ''
-        with:
-          repository: oddparts/go-unifi
-          ref: ${{ inputs.sdk_ref }}
-          token: ${{ secrets.SOURCE_READ_TOKEN || github.token }}
-          persist-credentials: false
-          path: live-src/go-unifi
+          livetest/fetch-source.sh terraform-provider-unifi "${PROVIDER_REF:-v$released}" live-src/provider
+          echo "provider=$GITHUB_WORKSPACE/live-src/provider" >> "$GITHUB_OUTPUT"
+          if [ -n "$SDK_REF" ]; then
+            livetest/fetch-source.sh go-unifi "$SDK_REF" live-src/go-unifi
+            echo "sdk=$GITHUB_WORKSPACE/live-src/go-unifi" >> "$GITHUB_OUTPUT"
+          fi
       - name: Run the live tests
         working-directory: livetest
         env:
           UNIFI_LIVE_LINE: ${{ matrix.line }}
           UNIFI_LIVE_ARTIFACTS: ${{ github.workspace }}/live-artifacts
           UNIFI_TEST_HERDER_BIN: ${{ steps.herder.outputs.path }}
-          UNIFI_LIVE_PROVIDER_DIR: ${{ steps.provider.outputs.dir }}
-          UNIFI_LIVE_SDK_DIR: ${{ inputs.sdk_ref != '' && format('{0}/live-src/go-unifi', github.workspace) || '' }}
+          UNIFI_LIVE_PROVIDER_DIR: ${{ steps.source.outputs.provider }}
+          UNIFI_LIVE_SDK_DIR: ${{ steps.source.outputs.sdk }}
           SHARD: ${{ matrix.shard }}
           RUN_PATTERN: ${{ inputs.run }}
         run: |
