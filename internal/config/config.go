@@ -123,6 +123,9 @@ func (c *Config) parse(path string, src []byte) error {
 		return cmp.Compare(a.SrcRange.Start.Byte, b.SrcRange.Start.Byte)
 	})
 	for _, attr := range attrs {
+		if attr.Name == "op_vault" {
+			continue // earlier releases required it beside an "op" source; nothing reads it now
+		}
 		at := fmt.Sprintf("%s:%d", path, attr.SrcRange.Start.Line)
 		dst, known := keys[attr.Name]
 		if !known {
@@ -148,8 +151,6 @@ func (c *Config) parse(path string, src []byte) error {
 
 func unknownKey(name string, keys map[string]any) error {
 	switch name {
-	case "op_vault":
-		return errors.New(`op_vault was removed; delete it and keep the full op:// reference in "api_key_ref" or "password_ref"`)
 	case "api_url": // the provider's name for it, too far off for edit distance
 		return errors.New(`unknown key "api_url"; did you mean "controller_url"?`)
 	}

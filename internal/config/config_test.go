@@ -94,7 +94,6 @@ func TestLoadErrors(t *testing.T) {
 	tests := []struct{ name, text, want string }{
 		{"typo", base + apiKey + "verify_ssl = false\n", `:5: unknown key "verify_ssl"; did you mean "verify_tls"?`},
 		{"provider name", "api_url = \"x\"\n", `did you mean "controller_url"?`},
-		{"removed", base + apiKey + "op_vault = \"ExampleVault\"\n", ":5: op_vault was removed"},
 		{"first bad line wins", "sit = \"a\"\nzzz = 1\n", `:1: unknown key "sit"`},
 		{"single quotes", "site = 'default'\n", ":1: strings take double quotes, not single quotes"},
 		{"table", base + "[unifi]\nsite = \"x\"\n", ":3: tables ([section]) are not supported"},
@@ -155,5 +154,19 @@ func TestSecretDoesNotPrint(t *testing.T) {
 		if strings.Contains(out, canary) || strings.Contains(out, fmt.Sprintf("%x", canary)) {
 			t.Errorf("secret printed: %s", out)
 		}
+	}
+}
+
+// Config files of earlier releases must keep working.
+func TestOpVaultIsIgnored(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ubitofu.toml")
+	text := "controller_url = \"https://c\"\nsite = \"x\"\napi_key_source = \"op\"\n" +
+		"api_key_ref = \"op://ExampleVault/item/field\"\nop_vault = \"ExampleVault\"\nworkdir = \".\"\n"
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path, os.LookupEnv)
+	if err != nil || c.APIKeyRef != "op://ExampleVault/item/field" {
+		t.Fatalf("%q, %v", c.APIKeyRef, err)
 	}
 }
