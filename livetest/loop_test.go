@@ -364,6 +364,8 @@ func TestMissingSecretThenApply(t *testing.T) {
 			return []any{field(o["auth_servers"], "x_secret"), field(o["acct_servers"], "x_secret")}
 		}},
 		{"unifi_vpn_server", "rest/networkconf", func(s site, secret string) object {
+			// UniFi refuses an L2TP server while the site's own RADIUS server is off.
+			s.ui.call(s.t, http.MethodPut, "set/setting/radius", object{"key": "radius", "enabled": true})
 			return object{
 				"name": "alpha-l2tp", "purpose": "remote-user-vpn", "vpn_type": "l2tp-server", "enabled": true,
 				"ip_subnet": "10.99.230.1/24", "l2tp_interface": "wan", "l2tp_local_wan_ip": "any",
