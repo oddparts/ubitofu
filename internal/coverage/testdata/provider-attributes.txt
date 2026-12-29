@@ -1213,6 +1213,7 @@ unifi_site_to_site_vpn peer_ip
 unifi_site_to_site_vpn pfs
 unifi_site_to_site_vpn pre_shared_key
 unifi_site_to_site_vpn pre_shared_key_wo
+unifi_site_to_site_vpn pre_shared_key_wo_version
 unifi_site_to_site_vpn profile
 unifi_site_to_site_vpn remote_subnets
 unifi_site_to_site_vpn route_distance
@@ -1453,6 +1454,7 @@ unifi_wlan network_id
 unifi_wlan no2ghz_oui
 unifi_wlan passphrase
 unifi_wlan passphrase_wo
+unifi_wlan passphrase_wo_version
 unifi_wlan pmf_mode
 unifi_wlan private_preshared_keys
 unifi_wlan private_preshared_keys.network_id
