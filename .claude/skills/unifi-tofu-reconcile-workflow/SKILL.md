@@ -1,128 +1,100 @@
 ---
 name: unifi-tofu-reconcile-workflow
-description: Use when generating ubiquiti-community/unifi HCL from a live controller, capturing UniFi UI or mobile changes, reconciling concurrent HCL intent, or reviewing a ubitofu dry-run, blocking outcome, or JSON receipt.
+description: Use when working on a UniFi network kept as OpenTofu code with the oddparts/unifi provider and ubitofu, including before and after changing the network in any way (UI, API, MCP server or tofu apply), capturing UI or phone app changes, adopting an existing network, or reading a ubitofu report.
 ---
 
-# UniFi and OpenTofu reconciliation
+# Change a UniFi network that is kept as code
 
-## Boundary
+People change this network in the UniFi UI while you change it in code. Capture
+before you start, so you do not undo their work, and after you finish, so yours
+is in the code too.
 
-Use ubitofu to turn live controller configuration into provider-shaped HCL and
-to reconcile later UI/mobile changes with HCL intent. Do not make controller
-changes, apply an OpenTofu plan, mutate state, edit Ansible, commit to Git, or
-operate CI from this skill. Hand the reviewed HCL diff and typed outcome back to
-the caller's deployment workflow.
+ubitofu reads the controller and writes `.tf` files. It never writes to the
+controller, applies, changes state or runs git.
 
-Do not hand-author a new `ubiquiti-community/unifi` resource when the controller
-can provide the shape. Configure or adopt the object in the UniFi UI first, then
-let `generate` or `reconcile` derive the provider-facing representation.
+## Every change
 
-## Initial generation
+1. **Capture first.** Start from a clean git tree, in the directory with
+   `ubitofu.toml`:
 
-1. Confirm the intended objects work in the UniFi UI or mobile app.
-2. Confirm the OpenTofu root is initialized and no other OpenTofu process, Git
-   automation, or file watcher is using it.
-3. Run `ubitofu generate --config CONFIG`.
-4. Review every generated resource, import, variable declaration, and
-   `COVERAGE.md` finding.
-5. Stop on exit 3. Do not replace operator-owned content or bypass a coverage,
-   source-ownership, or metadata finding.
+   ```console
+   ubitofu doctor
+   ubitofu reconcile
+   git diff
+   ```
 
-Generation is the bootstrap path. It may publish a short-lived reserved import
-scaffold while holding the ubitofu lock. Reconciliation and dry-run never use
-that scaffold.
+   Commit what it wrote on its own, before your change, including
+   `ubitofu.base.json` and `COVERAGE.md`. Exit code 3 means something needs a
+   person: see below.
+2. **Make the change in one place.** Prefer the code: edit it, run `tofu plan`,
+   show the plan to the person, and apply only when they have agreed. If the
+   change has to go through the UI or an API instead, make only that change.
+3. **Capture again.**
 
-## Reconcile UI/mobile and HCL changes
+   ```console
+   ubitofu reconcile
+   git diff
+   tofu plan
+   ```
 
-Always preview before allowing a wet reconcile:
+   After a change in code, expect no change to the `.tf` files. Only
+   `ubitofu.base.json` may be updated. A changed `.tf` file means the controller
+   stored something else, or someone changed the network meanwhile. Show it. After a change in the UI, expect exactly that
+   change in the diff. Either way the plan must propose nothing you cannot
+   explain.
+4. Commit, and tell the person what changed, by object name.
 
-```console
-ubitofu reconcile --dry-run --config CONFIG \
-  --format json --output DRY_RUN_RECEIPT
-```
+Never run `tofu apply` while a `reconcile` finding is unresolved. It would
+overwrite a change someone made in UniFi.
 
-Review the typed decisions, changed paths, and candidate digests. Dry-run does
-not write HCL or recover old mutation residue. Exit 3 means the preview is valid
-but blocked, so resolve the named conflict or unsafe source fact and preview
-again.
+`ubitofu reconcile --dry-run` shows the same report and writes nothing. Add
+`--detailed-exitcode` to get exit code 4 when there is something to capture.
 
-When the preview is allowed, run:
+## When something needs a person
 
-```console
-ubitofu reconcile --config CONFIG \
-  --format json --output RECONCILE_RECEIPT
-```
+The report puts these items first, each with a "To do" line. Other objects are
+still captured.
 
-Review the ordinary HCL diff and the receipt together. Wet and dry mode produce
-the same plan, candidates, decisions, paths, and candidate digests only when
-their collected inputs are equivalent. A controller edit between the two runs
-can legitimately change the result.
+- **Both sides changed.** The report shows the code's value and UniFi's. Ask
+  which one is right. Do not choose.
+- **A secret.** ubitofu never writes a secret. It adds a variable and names it.
+  Ask the person to set `TF_VAR_<name>`. Never ask for the value in the chat, and
+  never put it in a file.
+- **Deletions held.** ubitofu stops at five deletions in one run, or when every
+  object of a type is gone. Show the list. Only after the person confirms, run
+  again with `--allow-delete ADDRESS` for each one.
+- **An edit it could not make**, because the value comes from an expression.
+  Edit the code by hand so that it gives UniFi's value, and run again.
 
-## Interpret decisions
+"Changed in UniFi, not in the code" items are for information. Offer to add the
+setting to the code. Do not add it unasked.
 
-ubitofu compares the last managed value, evaluated HCL intent, and the current
-controller value.
-
-| Change | Result |
-| --- | --- |
-| UI/mobile only | capture the controller value in HCL |
-| HCL only | preserve the declared value |
-| both changed to the same value | converged, with no conflict |
-| both changed the same comparable field differently | block the whole reconcile |
-| independent fields changed | merge into one candidate set |
-
-Collections merge only where the manifest defines a stable element identity.
-Other complex collections are atomic. Never choose a winner for a typed
-same-field conflict. Ask the operator to make the controller and HCL intent
-unambiguous, then rerun dry-run.
-
-`source_ownership_ambiguous` means a non-literal expression could not be mapped
-to one safe source edit. JSON HCL is indexed but read-only, so
-`json_source_read_only` requires the operator to move or resolve that intent.
-Unsupported ACLs, extended attributes, file flags, symlinks, ownership, and
-stale identities fail closed. Do not remove those checks to force a write.
-
-## Secrets
-
-Controller secrets never become HCL literals, output fields, receipt values, or
-digests. An explicit supported secret rule may render a `var.<name>` reference.
-Other provider-declared sensitive and write-only values stay suppressed.
-
-- HCL-only secret rotation is allowed.
-- Detectable controller-only secret change blocks because it cannot be captured.
-- Detectable different changes on both sides block as a secret conflict.
-- Unavailable or write-only observations remain noncomparable.
-
-`secret_freshness_unverified` from `check --plan` is an advisory warning, not
-proof that a post-plan UI secret edit is safe to overwrite. Report the warning
-to the operator and leave the apply decision to the external workflow.
-
-## Saved-plan and health review
-
-Use only the caller-supplied plan:
+## Start with a network that is not in code yet
 
 ```console
-ubitofu check --plan PLAN --config CONFIG \
-  --format json --output CHECK_RECEIPT
+ubitofu init --dir network --url https://CONTROLLER
 ```
 
-Confirm the receipt names the saved-plan digest and inspect every warning or
-blocking decision. ubitofu does not create, apply, back up, or remove the plan.
+Then follow what it prints: `tofu init`, `ubitofu doctor`, `ubitofu generate`.
+`generate` works only in a module without UniFi resources. After it, `tofu plan`
+must show imports only: `0 to add, 0 to change, 0 to destroy`. If it shows more,
+stop and show the person.
 
-Use `ubitofu health snapshot` for the pre-change baseline and
-`ubitofu health compare --before RECEIPT` for the later observation. A new
-degradation, newly unknown state, missing subsystem, or missing baseline blocks.
-An unchanged unknown baseline is advisory.
+To add an object later, let the person create it in the UI and run
+`ubitofu reconcile`, or write the resource and apply it. Both are fine. Do not
+do both for the same object.
 
 ## Exit codes
 
-| Code | Meaning | Response |
+| Code | Meaning | Do |
 | ---: | --- | --- |
-| 0 | success, allowed plan, or warning | inspect warnings and any source diff |
-| 1 | operational failure | fix connectivity, OpenTofu, filesystem, or output failure |
-| 2 | usage or configuration error | correct the command or config |
-| 3 | valid blocking outcome | resolve the typed finding and do not force a write |
+| 0 | done | read the diff |
+| 1 | the controller, tofu or the disk failed | read the message. `ubitofu doctor` finds the cause |
+| 2 | wrong usage or config | correct it |
+| 3 | something needs a person | show the items. Other files may have changed |
+| 4 | changes are waiting (`--dry-run --detailed-exitcode`) | run `reconcile` |
 
-Do not parse human prose to recover policy. Use JSON receipts and their typed
-items. Human and JSON formats come from the same outcome, and neither contains
-HCL values or controller secrets.
+In a script, use `--format json` and read `outcome.items`: `severity`,
+`reason_code`, `address`, `message` and `next`. Do not parse the text report.
+`COVERAGE.md` lists what ubitofu does not check. Never tell the person that the
+network is in sync without mentioning what is not covered.
