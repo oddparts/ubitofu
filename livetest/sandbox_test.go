@@ -231,6 +231,11 @@ func (s *Sandbox) tofu(args ...string) []byte {
 		s.artifact("tofu-"+args[0]+".log", string(out)+string(errOut))
 		s.t.Fatalf("tofu %s exited %d:\n%s", strings.Join(args, " "), code, scrub(string(errOut)))
 	}
+	if args[0] == "init" {
+		if err := checkProvider(s.Dir); err != nil {
+			s.t.Fatal(err)
+		}
+	}
 	return out
 }
 

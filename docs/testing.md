@@ -137,6 +137,23 @@ defects and incomplete supported coverage tracked in
 `docs/provider-import-bugs.md`. Unavailable or parked scenarios are unrun, not
 passing release evidence.
 
+## Go live tests
+
+`livetest/` runs the Go ubitofu, OpenTofu and the released provider against
+throwaway controllers. It needs Docker and `tofu`, and `UNIFI_TEST_HERDER_BIN`
+for the device tests. `UNIFI_LIVE_LINE` is `10` or `11`:
+
+```console
+cd livetest && UNIFI_LIVE_LINE=10 go test -count=1 -v -timeout 85m ./...
+```
+
+To test unreleased changes together, point `UNIFI_LIVE_PROVIDER_DIR` at a
+checkout of terraform-provider-unifi, and `UNIFI_LIVE_SDK_DIR` at one of go-unifi
+to build both the provider and ubitofu against it. The provider gets the version
+`999.0.0-g<commit>`. The first lines of the log name the commits, and
+every `tofu init` checks that it installed that build. The `go-live` workflow
+does the same for its `provider_ref` and `sdk_ref` inputs.
+
 ## Mutation testing
 
 Full mutation testing runs only in CI on the canonical forge. Do not start a

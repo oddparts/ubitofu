@@ -4,7 +4,6 @@
 package livetest
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -13,7 +12,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"testing"
-	"time"
 
 	"oddparts.dev/unifi-containers/testkit"
 )
@@ -45,8 +43,10 @@ var (
 	controllers     *testkit.Shared
 	ubitofuBin      string
 	captureBin      string
-	providerVersion string
 	artifactRoot    string
+	pinnedVersion   string // the release ubitofu is tested with
+	providerVersion string // what the tests run: that, or a build of providerDir
+	providerSum     string
 	// tofuEnv makes every tofu install the provider from one local mirror.
 	tofuEnv []string
 )
@@ -66,6 +66,9 @@ func setup(m *testing.M) (int, error) {
 	if !ok {
 		return 0, errors.New(`UNIFI_LIVE_LINE must be "10" or "11"`)
 	}
+	if err := checkoutDirs(); err != nil {
+		return 0, err
+	}
 	if _, err := exec.LookPath("tofu"); err != nil {
 		return 0, err
 	}
@@ -83,7 +86,8 @@ func setup(m *testing.M) (int, error) {
 	if found == nil {
 		return 0, errors.New("pins.py has no PROVIDER_VERSION")
 	}
-	providerVersion = string(found[1])
+	pinnedVersion = string(found[1])
+	providerVersion = pinnedVersion
 
 	if artifactRoot, err = filepath.Abs(envOr("UNIFI_LIVE_ARTIFACTS", "artifacts")); err != nil {
 		return 0, err
@@ -96,12 +100,14 @@ func setup(m *testing.M) (int, error) {
 
 	ubitofuBin = filepath.Join(tmp, "ubitofu")
 	captureBin = filepath.Join(tmp, "ubitofu-capture")
-	build := exec.Command("go", "build", "-o", tmp+string(filepath.Separator), "./cmd/ubitofu", "./cmd/ubitofu-capture")
-	build.Dir = ".."
-	if out, err := build.CombinedOutput(); err != nil {
-		return 0, fmt.Errorf("build ubitofu: %w\n%s", err, out)
+	root, err := filepath.Abs("..")
+	if err != nil {
+		return 0, err
 	}
-	if tofuEnv, err = mirrorProvider(tmp); err != nil {
+	if err := goBuild(tmp, root, "-o", tmp+string(filepath.Separator), "./cmd/ubitofu", "./cmd/ubitofu-capture"); err != nil {
+		return 0, fmt.Errorf("build ubitofu: %w", err)
+	}
+	if err := setupProvider(tmp); err != nil {
 		return 0, err
 	}
 	return m.Run(), nil
@@ -117,31 +123,6 @@ func envOr(name, fallback string) string {
 func requirements() string {
 	return fmt.Sprintf("terraform {\n  required_providers {\n    unifi = {\n      source  = %q\n      version = %q\n    }\n  }\n}\n",
 		providerSource, providerVersion)
-}
-
-// mirrorProvider downloads the provider once, so that no test depends on the registry.
-func mirrorProvider(tmp string) ([]string, error) {
-	seed, mirror := filepath.Join(tmp, "seed"), filepath.Join(tmp, "mirror")
-	if err := os.MkdirAll(seed, 0o700); err != nil {
-		return nil, err
-	}
-	if err := os.WriteFile(filepath.Join(seed, "main.tf"), []byte(requirements()), 0o600); err != nil {
-		return nil, err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "tofu", "providers", "mirror", mirror)
-	cmd.Dir = seed
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("tofu providers mirror: %w\n%s", err, out)
-	}
-	rc := filepath.Join(tmp, "tofu.rc")
-	config := fmt.Sprintf("provider_installation {\n  filesystem_mirror {\n    path    = %q\n    include = [%q]\n  }\n}\n",
-		mirror, providerSource)
-	if err := os.WriteFile(rc, []byte(config), 0o600); err != nil {
-		return nil, err
-	}
-	return []string{"TF_CLI_CONFIG_FILE=" + rc, "TF_IN_AUTOMATION=1"}, nil
 }
 
 // isOK reports a 2xx answer.

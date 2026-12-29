@@ -4,6 +4,7 @@
 package livetest
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -31,6 +32,8 @@ func TestInitAndDoctor(t *testing.T) {
 		t.Fatalf("init exited %d:\n%s%s", code, out, errOut)
 	}
 	s.Dir = module
+	// init pins the tested release; a build of the provider has another version.
+	s.codeEdit(fmt.Sprintf("version = %q", pinnedVersion), fmt.Sprintf("version = %q", providerVersion))
 	s.tofu("init", "-input=false", "-no-color")
 	s.tofu("validate", "-no-color")
 

@@ -38,7 +38,7 @@ func (b schemaBlock) paths(prefix string) []string {
 	return out
 }
 
-// ubitofu's coverage table is cut to this listing, so it has to be the released provider's.
+// ubitofu's coverage table is cut to this listing, so it has to be the provider's.
 func TestProviderAttributes(t *testing.T) {
 	s := &Sandbox{t: t, Dir: t.TempDir(), env: append(os.Environ(), tofuEnv...)}
 	s.write("providers.tf", requirements())
@@ -53,7 +53,7 @@ func TestProviderAttributes(t *testing.T) {
 	if err := json.Unmarshal(s.tofu("providers", "schema", "-json"), &doc); err != nil {
 		t.Fatal(err)
 	}
-	got := []string{"version " + providerVersion}
+	got := []string{"version " + pinnedVersion}
 	resources := doc.Schemas[providerSource].Resources
 	for _, typ := range slices.Sorted(maps.Keys(resources)) {
 		for _, path := range slices.Sorted(slices.Values(resources[typ].Block.paths(""))) {
@@ -64,7 +64,15 @@ func TestProviderAttributes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(got, "\n")+"\n" != string(want) {
-		t.Errorf("the released provider's attributes differ; run wiregen again. It has:\n%s", strings.Join(got, "\n"))
+	listed := strings.Split(strings.TrimSpace(string(want)), "\n")
+	for _, line := range got {
+		if !slices.Contains(listed, line) {
+			t.Errorf("provider %s has %s, the table does not; run wiregen again", providerVersion, line)
+		}
+	}
+	for _, line := range listed {
+		if !slices.Contains(got, line) {
+			t.Errorf("the table has %s, provider %s does not; run wiregen again", line, providerVersion)
+		}
 	}
 }
