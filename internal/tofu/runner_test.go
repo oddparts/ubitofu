@@ -58,6 +58,9 @@ func logLine(format string, args ...any) {
 
 func fakeTofu(mode string, args []string) int {
 	logLine("%s", strings.Join(args, " "))
+	if mode == "imports" {
+		return fakeImports(args)
+	}
 	switch args[0] {
 	case "plugin":
 		time.Sleep(time.Minute)

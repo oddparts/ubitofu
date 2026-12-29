@@ -7,7 +7,9 @@ package tofu
 
 import (
 	"bytes"
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -103,6 +105,7 @@ func (r *Runner) Plan(ctx context.Context, schema Schema) (Plan, error) {
 }
 
 // plan runs Plan with more arguments, which may name files in its directory.
+// When a -json plan fails, what it had read comes back beside the error.
 func (r *Runner) plan(ctx context.Context, schema Schema, more func(dir string) []string) (Plan, error) {
 	dir, err := os.MkdirTemp(filepath.Join(r.dir, ".ubitofu"), "plan-")
 	if err != nil {
@@ -112,16 +115,19 @@ func (r *Runner) plan(ctx context.Context, schema Schema, more func(dir string) 
 	file := filepath.Join(dir, "plan")
 	// The flag outranks a -refresh=false in TF_CLI_ARGS_plan.
 	args := append([]string{"plan", "-input=false", "-refresh=true"}, more(dir)...)
-	if _, err := r.run(ctx, append(args, "-out="+file)...); err != nil {
+	_, err = r.run(ctx, append(args, "-out="+file)...)
+	var failed *planFailed
+	if err != nil && (ctx.Err() != nil || !errors.As(err, &failed)) {
 		return Plan{}, err
 	}
-	out, err := r.run(ctx, "show", "-json", file)
-	if err != nil {
-		return Plan{}, err
+	// tofu writes a plan that failed too, with everything it had read by then.
+	out, showErr := r.run(ctx, "show", "-json", file)
+	if showErr != nil {
+		return Plan{}, cmp.Or(err, showErr)
 	}
-	plan, secrets, err := decodePlan(out, schema)
+	plan, secrets, decodeErr := decodePlan(out, schema)
 	r.secrets = append(r.secrets, secrets...)
-	return plan, err
+	return plan, cmp.Or(err, decodeErr)
 }
 
 // run returns the standard output of one read-only tofu command.
@@ -160,7 +166,17 @@ func (r *Runner) run(ctx context.Context, args ...string) ([]byte, error) {
 				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 			}
 		}
-		return nil, fmt.Errorf("tofu %s: %w%s", name, err, r.diagnostics(string(stderr.buf)))
+		said := string(stderr.buf)
+		var diags []diagnostic
+		if name == "plan" && slices.Contains(args, "-json") {
+			diags = diagnostics(stdout.buf.Bytes())
+			said = summaries(diags) + said
+		}
+		err = fmt.Errorf("tofu %s: %w%s", name, err, r.diagnostics(said))
+		if len(diags) > 0 {
+			err = &planFailed{err, diags}
+		}
+		return nil, err
 	}
 	return stdout.buf.Bytes(), nil
 }
@@ -172,6 +188,45 @@ var (
 	// Every input variable, and anything named like a credential.
 	secretName = regexp.MustCompile(`(?i)^TF_VAR_|KEY|PASS|TOKEN|SECRET|CREDENTIAL|AUTH`)
 )
+
+// diagnostic is one error of a -json run.
+type diagnostic struct {
+	Severity string `json:"severity"`
+	Summary  string `json:"summary"`
+	Detail   string `json:"detail"`
+	Address  string `json:"address"`
+}
+
+// planFailed is a -json plan's error with what tofu said about each object.
+type planFailed struct {
+	err   error
+	diags []diagnostic
+}
+
+func (e *planFailed) Error() string { return e.err.Error() }
+func (e *planFailed) Unwrap() error { return e.err }
+
+func diagnostics(stdout []byte) []diagnostic {
+	var out []diagnostic
+	for line := range bytes.Lines(stdout) {
+		var message struct {
+			Diagnostic diagnostic `json:"diagnostic"`
+		}
+		if json.Unmarshal(line, &message) == nil && message.Diagnostic.Severity == "error" {
+			out = append(out, message.Diagnostic)
+		}
+	}
+	return out
+}
+
+// summaries words diagnostics as tofu's text output does.
+func summaries(diags []diagnostic) string {
+	var out strings.Builder
+	for _, d := range diags {
+		out.WriteString("Error: " + d.Summary + "\n")
+	}
+	return out.String()
+}
 
 // diagnostics reduces stderr to the error summaries. A diagnostic's body may
 // quote configuration or controller values, so it is dropped.

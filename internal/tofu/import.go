@@ -12,10 +12,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/hashicorp/hcl/v2/hclwrite"
+	tfjson "github.com/hashicorp/terraform-json"
 	"github.com/zclconf/go-cty/cty"
 
 	"oddparts.dev/ubitofu/internal/value"
@@ -49,6 +53,7 @@ func (r *Runner) ReadImports(ctx context.Context, schema Schema, imports []Impor
 			continue
 		}
 		plan, err := r.planImports(ctx, schema, group)
+		var others []diagnostic
 		if err != nil {
 			// A refused import fails the whole plan without saying which, so
 			// halve the group until each refusal stands alone.
@@ -56,17 +61,30 @@ func (r *Runner) ReadImports(ctx context.Context, schema Schema, imports []Impor
 			if ctx.Err() != nil || !errors.As(err, &exit) || exit.ExitCode() != 1 {
 				return nil, err
 			}
-			if half := len(group) / 2; half > 0 {
-				pending = append(pending, group[half:], group[:half])
-			} else {
-				out[group[0].Address] = Read{Refused: err.Error()}
-				refused++
+			var failed *planFailed
+			if errors.As(err, &failed) {
+				others = unexcused(schema, group, failed.diags)
 			}
-			continue
+			// Secrets tofu left out of its own config are no refusal: the code
+			// will read them from variables, and the object was read in full.
+			if failed == nil || len(others) > 0 || !readAll(plan, group) {
+				if half := len(group) / 2; half > 0 {
+					pending = append(pending, group[half:], group[:half])
+					continue
+				}
+				why := err.Error()
+				if len(others) > 0 {
+					why = fmt.Sprintf("tofu plan: %v%s", exit, r.diagnostics(summaries(others)))
+				}
+				out[group[0].Address] = Read{Refused: why}
+				refused++
+				continue
+			}
 		}
 		live := map[string]value.Value{}
 		for _, c := range plan.Changes {
-			if c.Importing {
+			// A failed plan does not mark what it was importing.
+			if c.Importing || err != nil {
 				live[c.Address] = c.Live
 			}
 		}
@@ -86,6 +104,53 @@ func (r *Runner) ReadImports(ctx context.Context, schema Schema, imports []Impor
 		}
 	}
 	return out, nil
+}
+
+// readAll reports whether the plan holds what the provider read for each import.
+func readAll(plan Plan, group []Import) bool {
+	return !slices.ContainsFunc(group, func(i Import) bool {
+		return !slices.ContainsFunc(plan.Changes, func(c Change) bool {
+			return c.Address == i.Address && c.Live.Kind() == value.KindObject
+		})
+	})
+}
+
+var (
+	missingAttribute = regexp.MustCompile(`for the (\S+) attribute as`)
+	elementIndex     = regexp.MustCompile(`\[(?:[^\[\]]|\[[^\[\]]*\])*\]`)
+)
+
+// unexcused returns the errors that are more than a required secret missing
+// from the config tofu generated for an import.
+func unexcused(schema Schema, group []Import, diags []diagnostic) []diagnostic {
+	return slices.DeleteFunc(slices.Clone(diags), func(d diagnostic) bool {
+		typ, _, _ := strings.Cut(d.Address, ".")
+		path := missingAttribute.FindStringSubmatch(d.Detail)
+		return d.Summary == "Missing Configuration for Required Attribute" && path != nil &&
+			slices.ContainsFunc(group, func(i Import) bool { return i.Address == d.Address }) &&
+			requiredSecret(schema[typ], strings.Split(elementIndex.ReplaceAllString(path[1], ""), "."))
+	})
+}
+
+func requiredSecret(block *tfjson.SchemaBlock, path []string) bool {
+	if block == nil {
+		return false
+	}
+	attributes, blocks := block.Attributes, block.NestedBlocks
+	for i, name := range path {
+		a := attributes[name]
+		switch {
+		case a != nil && i == len(path)-1:
+			return a.Required && a.Sensitive
+		case a != nil && a.AttributeNestedType != nil:
+			attributes, blocks = a.AttributeNestedType.Attributes, nil
+		case blocks[name] != nil && blocks[name].Block != nil:
+			attributes, blocks = blocks[name].Block.Attributes, blocks[name].Block.NestedBlocks
+		default:
+			return false
+		}
+	}
+	return false
 }
 
 func (r *Runner) planImports(ctx context.Context, schema Schema, imports []Import) (Plan, error) {
@@ -117,7 +182,7 @@ func (r *Runner) planImports(ctx context.Context, schema Schema, imports []Impor
 	defer func() { _ = os.Remove(path) }()
 	// tofu insists on somewhere to write config for them; it is not wanted.
 	return r.plan(ctx, schema, func(dir string) []string {
-		return []string{"-generate-config-out=" + filepath.Join(dir, "generated.tf")}
+		return []string{"-json", "-generate-config-out=" + filepath.Join(dir, "generated.tf")}
 	})
 }
 
