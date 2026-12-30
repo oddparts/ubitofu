@@ -33,6 +33,8 @@ type options struct {
 	mergeMethod string
 	allowDelete []string
 	holdDelete  []string
+	// Deletions released on a proposal that is still open.
+	releasedDelete []string
 	// Statuses the proposal's commit needs before it is merged.
 	requireStatus []string
 	outcome       string

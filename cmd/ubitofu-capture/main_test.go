@@ -576,21 +576,34 @@ func TestAReleasedDeletionStaysReleasedWhileProposed(t *testing.T) {
 	}
 	_ = os.Remove(filepath.Join(l.ctl, "args"))
 	l.capture()
-	if args, _ := os.ReadFile(filepath.Join(l.ctl, "args")); !strings.Contains(string(args), "--allow-delete unifi_x.a") {
+	if args, _ := os.ReadFile(filepath.Join(l.ctl, "args")); !strings.Contains(string(args), "--allow-delete unifi_x.a --released-delete unifi_x.a") {
 		t.Errorf("the next run did not keep the release: %s", args)
+	}
+	// Changed code was not there to be released.
+	sh(t, l.work, "reset", "--quiet", "--hard", "origin/main")
+	write(t, filepath.Join(l.work, "net", "main.tf"), "name = \"mine\"\n")
+	sh(t, l.work, "commit", "--quiet", "-am", "change the code")
+	sh(t, l.work, "push", "--quiet", "origin", "HEAD:main")
+	_ = os.Remove(filepath.Join(l.ctl, "args"))
+	l.capture()
+	if args, _ := os.ReadFile(filepath.Join(l.ctl, "args")); strings.Contains(string(args), "--allow-delete") ||
+		!strings.Contains(string(args), "--released-delete unifi_x.a") {
+		t.Errorf("released past a change to the code: %s", args)
 	}
 	// Closing the proposal withdraws it.
 	l.last().State = "closed"
 	_ = os.Remove(filepath.Join(l.ctl, "args"))
 	l.capture()
-	if args, _ := os.ReadFile(filepath.Join(l.ctl, "args")); strings.Contains(string(args), "--allow-delete") {
+	if args, _ := os.ReadFile(filepath.Join(l.ctl, "args")); strings.Contains(string(args), "-delete") {
 		t.Errorf("released after the proposal was closed: %s", args)
 	}
 }
 
 func TestAHeldDeletionStaysHeldWhileProposed(t *testing.T) {
 	l := newLab(t)
-	l.captures("two", `{"severity":"blocking","reason_code":"deletion_limit","address":"unifi_x.b","message":"Held."}`)
+	l.captures("two")
+	l.set("edit.sh", `echo '{"version":1,"entries":[],"held_deletions":["unifi_x.b"]}' >ubitofu.base.json`)
+	l.report([]string{"ubitofu.base.json"})
 	l.capture()
 	l.capture()
 	if args, _ := os.ReadFile(filepath.Join(l.ctl, "args")); !strings.Contains(string(args), "--hold-delete unifi_x.b") {

@@ -21,6 +21,7 @@ import (
 	"github.com/hashicorp/hcl/v2/hclparse"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 
+	"oddparts.dev/ubitofu/internal/base"
 	"oddparts.dev/ubitofu/internal/config"
 	"oddparts.dev/ubitofu/internal/controller"
 	"oddparts.dev/ubitofu/internal/module"
@@ -119,7 +120,7 @@ func capture(ctx context.Context, o options) error {
 		}
 		files = append(files, filepath.ToSlash(filepath.Join(l.path, versionsName)))
 	}
-	upkeep := !slices.ContainsFunc(files, func(n string) bool { return filepath.Base(n) != "ubitofu.base.json" })
+	upkeep := !slices.ContainsFunc(files, func(n string) bool { return filepath.Base(n) != base.Name })
 	return l.submit(ctx, f, head, rep, files, reasons, upkeep)
 }
 
@@ -129,7 +130,8 @@ const releaseTrailer, holdTrailer = "Allow-Delete: ", "Hold-Delete: "
 
 // releasedBefore keeps the releases and holds of the open proposals: a later run
 // would otherwise refuse the same deletions and drop the proposal, or let the rest
-// of a batch pass once some of it is back.
+// of a batch pass once some of it is back. A release does not cover a change to
+// the code since that proposal was made.
 func (l *loop) releasedBefore(ctx context.Context, f forge) error {
 	for _, name := range []string{"auto", "review"} {
 		sha, err := l.repo.botBranch(ctx, l.branch(name))
@@ -149,10 +151,16 @@ func (l *loop) releasedBefore(ctx context.Context, f forge) error {
 		if err != nil {
 			return err
 		}
+		moved, err := l.repo.git(ctx, nil, "diff", "--name-only", sha+"^", "HEAD", "--", l.cfg.Workdir)
+		same := err == nil && moved == ""
+		typed := slices.Clone(l.allowDelete)
 		for line := range strings.Lines(message) {
 			line = strings.TrimSpace(line)
-			if address, ok := strings.CutPrefix(line, releaseTrailer); ok && !slices.Contains(l.allowDelete, address) {
-				l.allowDelete = append(l.allowDelete, address)
+			if address, ok := strings.CutPrefix(line, releaseTrailer); ok && !slices.Contains(typed, address) {
+				l.releasedDelete = append(l.releasedDelete, address)
+				if same {
+					l.allowDelete = append(l.allowDelete, address)
+				}
 			}
 			if address, ok := strings.CutPrefix(line, holdTrailer); ok {
 				l.holdDelete = append(l.holdDelete, address)
@@ -184,6 +192,9 @@ func (l loop) reconcile(ctx context.Context) (report, error) {
 	}
 	for _, address := range l.holdDelete {
 		args = append(args, "--hold-delete", address)
+	}
+	for _, address := range l.releasedDelete {
+		args = append(args, "--released-delete", address)
 	}
 	cmd := exec.CommandContext(ctx, l.ubitofu, args...)
 	cmd.Stdout, cmd.Stderr = l.stdout, os.Stderr
@@ -332,12 +343,16 @@ func (l loop) submit(ctx context.Context, f forge, head string, rep report, file
 	title := rep.title(upkeep)
 	message := title + "\n\n" + rep.Outcome.Summary + "\n"
 	for _, i := range rep.Outcome.Items {
-		if i.Reason == "controller_resource_deleted" && slices.Contains(l.allowDelete, i.Address) {
+		if i.Reason == "controller_resource_deleted" && slices.Contains(slices.Concat(l.allowDelete, l.releasedDelete), i.Address) {
 			message += "\n" + releaseTrailer + i.Address
 		}
-		if i.Reason == "deletion_limit" {
-			message += "\n" + holdTrailer + i.Address
-		}
+	}
+	captures, err := base.Load(filepath.Join(l.cfg.Workdir, base.Name))
+	if err != nil {
+		return err
+	}
+	for _, address := range captures.Held {
+		message += "\n" + holdTrailer + address
 	}
 	sha, err := l.repo.commit(ctx, files, message)
 	if err != nil {
