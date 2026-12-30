@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"oddparts.dev/unifi-containers/testkit"
@@ -122,12 +123,14 @@ func TestViewOnlyLogin(t *testing.T) {
 	viewer := newUI(t, &as)
 	// Proof that the account cannot write.
 	status, raw, err := viewer.send(t.Context(), http.MethodPost, viewer.path("rest/firewallgroup"),
-		object{"name": "viewer-write", "group_type": "address-group", "group_members": []string{}})
-	var answer struct {
-		Meta struct{ RC string } `json:"meta"`
+		firewallGroups.create(on, "viewer-write", 9)) // valid, so that only the rights can refuse it
+	if err != nil || status != http.StatusForbidden && !strings.Contains(string(raw), "api.err.NoPermission") {
+		t.Fatalf("the write was not refused for want of permission: HTTP %d %v %s", status, err, scrub(string(raw)))
 	}
-	if err != nil || isOK(status) && json.Unmarshal(raw, &answer) == nil && answer.Meta.RC == "ok" {
-		t.Fatalf("the view-only account could write: HTTP %d %v", status, err)
+	for _, o := range ui.call(t, http.MethodGet, firewallGroups.collection, nil) {
+		if o["name"] == "viewer-write" {
+			t.Fatal("the view-only account could write")
+		}
 	}
 	for _, o := range viewer.call(t, http.MethodGet, "rest/wlanconf", nil) {
 		_, shown := o["x_passphrase"]

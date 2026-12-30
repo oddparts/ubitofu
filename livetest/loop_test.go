@@ -190,11 +190,13 @@ func (s *Sandbox) tryApply() bool {
 	return code == 0
 }
 
-// gate is the check before an apply. It is true if the apply may go ahead.
-func (s *Sandbox) gate() bool {
-	s.t.Helper()
-	out, errOut, code := s.command(captureBin, "gate", "--ubitofu", ubitofuBin)
-	s.artifact("gate.log", fmt.Sprintf("exit %d\n%s\n%s", code, out, errOut))
+// gate merges what the module holds and runs the check before an apply of it. It
+// is true if the apply may go ahead. Unlike capture it supplies no secrets.
+func (l *Loop) gate() bool {
+	l.t.Helper()
+	l.publish("deploy")
+	out, errOut, code := l.command(captureBin, "gate", "--ubitofu", ubitofuBin)
+	l.artifact("gate.log", fmt.Sprintf("exit %d\n%s\n%s", code, out, errOut))
 	return code == 0
 }
 
@@ -317,20 +319,27 @@ func TestApplyThatFailsHalfway(t *testing.T) {
 // until a person settles it, and the unrelated capture is not lost.
 func TestConflictThenApply(t *testing.T) {
 	g := newGroups(t, 2)
+	l := newLoop(g.s)
 	g.s.codeEdit(`"group-1"`, `"code-name"`)
 	g.rename(t, 0, "ui-name")
 	g.rename(t, 1, "other-edit")
 	if r := g.s.Run("reconcile"); r.Code != 3 || !has(r.reason("concurrent_value_conflict"), g.at[0]) {
 		t.Fatalf("exit %d, want 3 with a conflict: %s", r.Code, r.Raw)
 	}
-	if g.s.gate() {
+	if l.gate() {
 		t.Error("the apply was let through over the conflict")
 	}
 	g.s.codeEdit(`"code-name"`, `"ui-name"`)
-	if !g.s.gate() {
+	if !l.gate() {
 		t.Fatal("still refused after the conflict was settled")
 	}
+	if !l.held() {
+		t.Error("the gate did not record that an apply starts")
+	}
 	g.s.Apply()
+	if code := l.capture("applied", "--outcome", "success"); code != 0 || l.held() {
+		t.Errorf("after a good apply: exit %d, captures held %t", code, l.held())
+	}
 	g.s.Settle()
 	if a, b := g.name(t, 0), g.name(t, 1); a != "ui-name" || b != "other-edit" {
 		t.Errorf("after the apply UniFi holds %q and %q", a, b)
@@ -391,19 +400,28 @@ func TestMissingSecretThenApply(t *testing.T) {
 	} {
 		t.Run(c.typ, func(t *testing.T) {
 			g := newGroups(t, 2)
+			l := newLoop(g.s)
 			secret := passphrase("alpha-" + kebab(kind{typ: c.typ}))
 			if c.typ == "unifi_vpn_client" {
 				secret = wireguardKey(secret)
 			}
-			id := idOf(g.ui.create(t, c.collection, c.body(site{t, g.ui}, secret)))
+			body := c.body(site{t, g.ui}, secret)
+			id := idOf(g.ui.create(t, c.collection, body))
 			before := c.stored(g.ui.get(t, c.collection, id))
+			var sent object
+			if data, err := json.Marshal(body); err != nil || json.Unmarshal(data, &sent) != nil {
+				t.Fatal("the new object is not JSON")
+			}
+			if !reflect.DeepEqual(before, c.stored(sent)) {
+				t.Fatal("UniFi does not return the secret it was given, so a changed one would go unseen")
+			}
 			g.s.Secrets["alpha"] = secret
 			r := g.s.Run("reconcile")
 			at := g.s.Address(c.typ, id)
 			if r.Code != 3 || at == "" || !has(r.reason("secret_variable_needed"), at) {
 				t.Fatalf("exit %d, want 3 asking for the secret of %q: %s", r.Code, at, scrub(string(r.Raw)))
 			}
-			if g.s.gate() {
+			if l.gate() {
 				t.Error("the apply was let through without the secret")
 			}
 			n := len(g.s.Provider.Requests(0))
@@ -414,7 +432,7 @@ func TestMissingSecretThenApply(t *testing.T) {
 				t.Errorf("the failed apply wrote: %v", w)
 			}
 			g.s.supply()
-			if !g.s.gate() {
+			if !l.gate() {
 				t.Fatal("still refused with the secret supplied")
 			}
 			g.s.Apply()
@@ -449,6 +467,7 @@ func field(list any, name string) any {
 // code match.
 func TestUnsupportedChangeThenApply(t *testing.T) {
 	g := newGroups(t, 2)
+	l := newLoop(g.s)
 	const expression = `join("-", ["group", "1"])`
 	g.s.codeEdit(`"group-1"`, expression)
 	g.rename(t, 0, "ui-name")
@@ -456,11 +475,11 @@ func TestUnsupportedChangeThenApply(t *testing.T) {
 	if r.Code != 3 || !has(r.reason("edit_refused"), g.at[0]) || !strings.Contains(g.s.Block(g.at[0]), expression) {
 		t.Fatalf("exit %d, want 3 with the edit refused and the code kept: %s", r.Code, r.Raw)
 	}
-	if g.s.gate() {
+	if l.gate() {
 		t.Error("the apply was let through, and would undo UniFi's change")
 	}
 	g.s.codeEdit(expression, `"ui-name"`)
-	if !g.s.gate() {
+	if !l.gate() {
 		t.Fatal("still refused after the code was made to match")
 	}
 	g.s.Apply()
@@ -528,7 +547,7 @@ func TestSettingThatAlwaysPlansADiff(t *testing.T) {
 	if got := g.name(t, 0); got != ui {
 		t.Errorf("a capture changed UniFi's name from %q to %q", ui, got)
 	}
-	if !g.s.gate() {
+	if !l.gate() {
 		t.Error("the diff alone refuses every apply")
 	}
 }
