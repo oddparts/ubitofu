@@ -57,7 +57,8 @@ func (s shell) run(ctx context.Context, cfg config.Config, opts options, command
 		rep = do(ctx, reconciler.Options{
 			Config: cfg, Controller: api, NotFound: notFound,
 			DryRun: opts.dryRun, AllowDelete: opts.allowDelete, HoldDelete: opts.holdDelete,
-			Warn: say,
+			SavedPlan: opts.plan,
+			Warn:      say,
 		})
 	}
 	return outcomeOf(rep), errors.Join(rep.Err, write(out, rep, opts.format))

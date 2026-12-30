@@ -127,7 +127,7 @@ removes none of them. Name the ones that are right with
 ubitofu init --url URL [--dir DIR]
 ubitofu doctor
 ubitofu generate
-ubitofu reconcile [--dry-run] [--detailed-exitcode] [--allow-delete ADDRESS]...
+ubitofu reconcile [--dry-run [--plan FILE]] [--detailed-exitcode] [--allow-delete ADDRESS]...
 ```
 
 `ubitofu COMMAND --help` lists the flags. `--format json` gives a report for

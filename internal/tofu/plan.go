@@ -36,6 +36,7 @@ type Change struct {
 	// Importing marks an object that is not in state yet, so Base is only the
 	// import's own read.
 	Importing bool
+	Applies   bool // an apply of the plan would write or delete the object
 }
 
 // Deliberately says nothing about the cause, which can quote the document.
@@ -83,6 +84,7 @@ func decodePlan(data []byte, schema Schema) (Plan, []string, error) {
 			secret.add(now.Change.AfterSensitive)
 			live, desired, unknown = now.Change.Before, now.Change.After, now.Change.AfterUnknown
 			c.Importing = now.Change.Importing != nil
+			c.Applies = !now.Change.Actions.NoOp()
 		}
 		base = live
 		if drifted {

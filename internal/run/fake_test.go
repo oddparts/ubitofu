@@ -381,12 +381,16 @@ func (w world) plan(generates bool) (object, error) {
 			continue
 		}
 		change := row(before, after)
-		change["change"].(object)["after_unknown"] = unknown
+		detail := object{"actions": []string{"update"}, "before": before, "after": after}
 		if importing {
-			change["change"] = object{
-				"actions": []string{"update"}, "before": before, "after": after, "importing": object{"id": id},
+			detail["importing"] = object{"id": id}
+		} else {
+			detail["after_unknown"] = unknown
+			if asCty(before).RawEquals(asCty(after)) {
+				detail["actions"] = []string{"no-op"}
 			}
 		}
+		change["change"] = detail
 		changes = append(changes, change)
 	}
 

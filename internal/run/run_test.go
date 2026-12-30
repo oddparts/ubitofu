@@ -265,6 +265,63 @@ func TestARefreshDoesNotTurnAUIEditIntoACodeChange(t *testing.T) {
 	}
 }
 
+// The name waits to be applied. What the saved plan was made against has to hold
+// for the whole object, because the apply writes all of it.
+func TestASavedPlanIsCheckedAgainstUniFi(t *testing.T) {
+	const wlan = "resource \"unifi_wlan\" \"home\" {\n  name       = \"new\"\n  passphrase = var.key\n}\n"
+	for name, c := range map[string]struct {
+		after func(*site)
+		want  string
+	}{
+		"nothing moved":    {func(*site) {}, ""},
+		"the same setting": {func(s *site) { s.ui("unifi_wlan.home", "name", "newer") }, "unifi_wlan.home"},
+		"already applied":  {func(s *site) { s.ui("unifi_wlan.home", "name", "new") }, "unifi_wlan.home"},
+		"another setting":  {func(s *site) { s.ui("unifi_wlan.home", "hide_ssid", true) }, "hide_ssid"},
+		"a secret":         {func(s *site) { s.ui("unifi_wlan.home", "passphrase", "rotated-secret") }, "passphrase"},
+		"deleted":          {func(s *site) { s.gone("unifi_wlan.home") }, "unifi_wlan.home"},
+		"taken into the state": {func(s *site) {
+			s.ui("unifi_wlan.home", "hide_ssid", true)
+			s.world.State["unifi_wlan.home"] = s.world.Live["unifi_wlan.home"]
+		}, "hide_ssid"},
+		"a statistic":         {func(s *site) { s.ui("unifi_device.sw", "uptime", 99) }, ""},
+		"an unchanged object": {func(s *site) { s.ui("unifi_firewall_group.dmz", "note", "x") }, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newSite(t, map[string]string{"main.tf": groups + wlan + "resource \"unifi_device\" \"sw\" {\n  mac  = \"aa:bb:cc:00:00:01\"\n  name = \"new\"\n}\n" +
+				"variable \"key\" {\n  sensitive = true\n}\n"})
+			s.world.Variables = map[string]struct {
+				Value     any
+				Sensitive bool
+			}{"key": {"first-secret", true}}
+			s.has("unifi_firewall_group.lab", object{"id": "g1", "name": "lab", "members": []any{"10.0.0.1"}})
+			s.has("unifi_firewall_group.dmz", object{"id": "g2", "name": "dmz", "site": "default", "type": "address-group", "note": nil, "members": nil})
+			s.has("unifi_wlan.home", object{"id": "w1", "name": "old", "passphrase": "first-secret", "hide_ssid": false})
+			s.has("unifi_device.sw", object{"id": "d1", "mac": "aa:bb:cc:00:00:01", "name": "old", "uptime": 1, "port_override": []any{}})
+			opts := s.options()
+			saved := filepath.Join(t.TempDir(), "saved")
+			cmd := exec.Command(opts.TofuBinary, "plan", "-out="+saved)
+			cmd.Dir, cmd.Env = s.dir, opts.TofuEnv
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("%v: %s", err, out)
+			}
+			c.after(s)
+			opts = s.options()
+			opts.DryRun, opts.SavedPlan = true, saved
+			rep := run(t, opts)
+			text := human(rep)
+			if rep.Err != nil {
+				t.Fatal(rep.Err)
+			}
+			if stale := strings.Contains(text, "since the saved plan was made"); stale != (c.want != "") || !strings.Contains(text, c.want) {
+				t.Errorf("want %q refused, got exit %d\n%s", c.want, rep.Exit(true), text)
+			}
+			if c.want != "" && rep.Exit(true) != 3 || strings.Contains(text, "-secret") {
+				t.Errorf("exit %d\n%s", rep.Exit(true), text)
+			}
+		})
+	}
+}
+
 // Before its import is applied, a new object gains the same setting in the code
 // and in UniFi. The adoption saw neither.
 func TestAdoptionRemembersWhatUniFiLacked(t *testing.T) {

@@ -121,13 +121,19 @@ func (r *Runner) plan(ctx context.Context, schema Schema, more func(dir string) 
 		return Plan{}, err
 	}
 	// tofu writes a plan that failed too, with everything it had read by then.
-	out, showErr := r.run(ctx, "show", "-json", file)
-	if showErr != nil {
-		return Plan{}, cmp.Or(err, showErr)
+	plan, showErr := r.Saved(ctx, schema, file)
+	return plan, cmp.Or(err, showErr)
+}
+
+// Saved decodes a plan file of the module, given by its absolute path.
+func (r *Runner) Saved(ctx context.Context, schema Schema, file string) (Plan, error) {
+	out, err := r.run(ctx, "show", "-json", file)
+	if err != nil {
+		return Plan{}, err
 	}
-	plan, secrets, decodeErr := decodePlan(out, schema)
+	plan, secrets, err := decodePlan(out, schema)
 	r.secrets = append(r.secrets, secrets...)
-	return plan, cmp.Or(err, decodeErr)
+	return plan, err
 }
 
 // run returns the standard output of one read-only tofu command.

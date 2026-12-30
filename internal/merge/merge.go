@@ -48,6 +48,7 @@ const (
 	DeletionUnproven  = "stale_controller_observation"
 	DeletionLimit     = "deletion_limit"
 	DeletionWaits     = "deletion_waits"
+	PlanStale         = "saved_plan_stale"
 	NewObject         = "live_resource_new"
 	Reordered         = "live_order_change" // found outside Decide
 )

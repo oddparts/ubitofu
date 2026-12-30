@@ -49,6 +49,7 @@ type Options struct {
 	DryRun      bool
 	AllowDelete []string
 	HoldDelete  []string    // deletions that an earlier, unmerged run held back
+	SavedPlan   string      // a plan file about to be applied, to check against UniFi
 	Warn        func(error) // failures that do not stop the run
 
 	generate bool // set by Generate
@@ -166,6 +167,19 @@ func reconcile(ctx context.Context, opts Options, rep *report.Report) error {
 		return err
 	}
 
+	var stale []merge.Decision
+	if opts.SavedPlan != "" {
+		file, err := filepath.Abs(opts.SavedPlan) // tofu runs in the module
+		if err != nil {
+			return err
+		}
+		saved, err := runner.Saved(ctx, schema, file)
+		if err != nil {
+			return err
+		}
+		stale = outdated(schema, saved, plan)
+	}
+
 	// Decide, then build every new file in memory.
 	code := newCode(m, schema, plan)
 	captures.Held = append(captures.Held, opts.HoldDelete...)
@@ -194,7 +208,7 @@ func reconcile(ctx context.Context, opts Options, rep *report.Report) error {
 	rep.Objects = code.describe(plan)
 	result := merge.Decide(input)
 	code.dropProviderOnly(&result)
-	result.Decisions = append(result.Decisions, reordered(plan)...)
+	result.Decisions = slices.Concat(result.Decisions, reordered(plan), stale)
 	warnUnused(opts, result.Decisions)
 	captures.Held = result.Held
 

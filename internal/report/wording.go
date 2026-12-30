@@ -69,7 +69,11 @@ var words = map[string]wording{
 	// The message comes with the decision, and names the flag.
 	merge.DeletionLimit: {blocking, "", "If the deletion is wrong, recreate the object in UniFi."},
 	merge.DeletionWaits: {blocking, "Not deleted: UniFi's lists are incomplete, so more objects may be gone.", "Fix what the other items say about UniFi's lists, then run again."},
-	merge.NewObject:     {info, "New in UniFi.", ""},
+	merge.PlanStale: {
+		blocking, "UniFi has changed since the saved plan was made, and applying that plan could undo the change.",
+		"Discard the plan. Capture what changed in UniFi, then make a new plan.",
+	},
+	merge.NewObject: {info, "New in UniFi.", ""},
 }
 
 // verb completes "Written to the code" for how far the run got.

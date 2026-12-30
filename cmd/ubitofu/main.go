@@ -35,7 +35,7 @@ const (
 const usage = `usage:
   ubitofu init --url URL [--dir DIR]
   ubitofu doctor
-  ubitofu reconcile [--dry-run] [--detailed-exitcode] [--allow-delete ADDRESS]...
+  ubitofu reconcile [--dry-run [--plan FILE]] [--detailed-exitcode] [--allow-delete ADDRESS]...
   ubitofu generate
   ubitofu --version
 
@@ -61,6 +61,7 @@ type options struct {
 	detailedExitCode bool
 	allowDelete      []string
 	holdDelete       []string
+	plan             string
 }
 
 // outcome is what a run that did not fail has to say about the exit code.
@@ -112,6 +113,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if command == "reconcile" {
 		flags.BoolVar(&opts.dryRun, "dry-run", false, "reconcile: report without writing")
 		flags.BoolVar(&opts.detailedExitCode, "detailed-exitcode", false, "reconcile: exit 4 when changes are pending; needs --dry-run")
+		flags.StringVar(&opts.plan, "plan", "", "reconcile: also check that UniFi is as it was when this saved plan `file` was made; needs --dry-run")
 		addresses := func(into *[]string) func(string) error {
 			return func(address string) error {
 				if address == "" {
@@ -171,6 +173,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return misuse("--timeout must be positive")
 	case opts.detailedExitCode && !opts.dryRun:
 		return misuse("--detailed-exitcode needs --dry-run")
+	case opts.plan != "" && !opts.dryRun:
+		return misuse("--plan needs --dry-run")
 	}
 
 	switch command {

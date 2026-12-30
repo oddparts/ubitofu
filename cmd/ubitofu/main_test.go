@@ -105,6 +105,7 @@ func TestMainExit(t *testing.T) {
 		{name: "detailed on generate", args: "generate --detailed-exitcode", code: 2, stderr: "not defined"},
 		{name: "allow-delete on generate", args: "generate --allow-delete a.b", code: 2, stderr: "not defined"},
 		{name: "detailed without dry-run", args: "reconcile --detailed-exitcode", code: 2, stderr: "needs --dry-run"},
+		{name: "plan without dry-run", args: "reconcile --plan p", code: 2, stderr: "--plan needs --dry-run"},
 		{name: "empty allow-delete", args: "reconcile --allow-delete=", code: 2, stderr: "empty address"},
 		{name: "bad format", args: "reconcile --format yaml", code: 2, stderr: "--format must be"},
 		{name: "bad timeout", args: "reconcile --timeout soon", code: 2, stderr: "invalid value"},
