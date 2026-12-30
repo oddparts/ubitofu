@@ -41,8 +41,8 @@ ubitofu generate
 `COVERAGE.md` lists what ubitofu left out. Import it all:
 
 ```sh
-tofu plan
-tofu apply
+tofu plan -out=import.tfplan
+tofu apply import.tfplan
 ```
 
 The plan says `7 to import, 0 to add, 0 to change, 0 to destroy`. Importing
