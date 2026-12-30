@@ -24,7 +24,7 @@ import (
 // editor and puts what happened in the report. It returns what to record, and by
 // address the settings that cannot be.
 func (c *code) adopt(ctx context.Context, runner *tofu.Runner, editor *edit.Editor, plan tofu.Plan,
-	inv controller.Inventory, decisions []merge.Decision, rep *report.Report,
+	inv controller.Inventory, site string, decisions []merge.Decision, rep *report.Report,
 ) ([]merge.Record, map[string][]string, error) {
 	found := map[[2]string]merge.Decision{}
 	var order [][2]string
@@ -84,8 +84,11 @@ func (c *code) adopt(ctx context.Context, runner *tofu.Runner, editor *edit.Edit
 	in := render.Input{Module: c.m, Schema: c.schema}
 	for _, i := range imports {
 		k := of[i.Address]
+		p, _ := policy.For(k[0])
 		if r := reads[i.Address]; r.Refused != "" {
 			refuse(k[0], k[1], r.Refused)
+		} else if from := text(r.Values, "site"); from != "" && from != site || fold(p, importID(p, r.Values, site)) != fold(p, k[1]) {
+			refuse(k[0], k[1], "the provider read another object under this id; check that it uses the same site as ubitofu")
 		} else {
 			read[k] = r.Values
 			in.Objects = append(in.Objects, render.Object{Type: k[0], ImportID: k[1], Name: names[k], Read: r.Values})

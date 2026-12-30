@@ -224,7 +224,7 @@ func reconcile(ctx context.Context, opts Options, rep *report.Report) error {
 			removed[d.Address] = true
 		}
 	}
-	added, unrecorded, err := code.adopt(ctx, runner, editor, plan, inv, result.Decisions, rep)
+	added, unrecorded, err := code.adopt(ctx, runner, editor, plan, inv, opts.Config.Site, result.Decisions, rep)
 	if err != nil {
 		return err
 	}

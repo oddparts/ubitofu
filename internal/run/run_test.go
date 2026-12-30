@@ -1050,6 +1050,22 @@ func TestTemporaryImportNamesAreUnused(t *testing.T) {
 	}
 }
 
+func TestANewObjectReadFromElsewhereIsRefused(t *testing.T) {
+	for name, read := range map[string]object{
+		"another id":   {"id": "g2", "name": "elsewhere"},
+		"no id":        {"name": "elsewhere"},
+		"another site": {"id": "g1", "name": "elsewhere", "site": "branch"},
+	} {
+		s := newSite(t, nil)
+		s.api.records["rest/firewallgroup"] = []object{{"_id": "g1", "name": "lab"}}
+		s.world.Reads = map[string]object{"g1": read}
+		rep := run(t, s.options())
+		if text := human(rep); rep.Err != nil || s.read("reconciled_new.tf") != "" || !strings.Contains(text, "the provider read another object") {
+			t.Errorf("%s: %v\n%s", name, rep.Err, text)
+		}
+	}
+}
+
 func TestADeviceIsLookedUpBeforeItIsDeleted(t *testing.T) {
 	for name, tt := range map[string]struct {
 		answer  []object
