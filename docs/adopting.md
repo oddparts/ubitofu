@@ -91,8 +91,11 @@ ubitofu doctor
 ubitofu generate
 ```
 
-If the console has the certificate it came with, add `--insecure` to `init`, or
-`--ca-bundle FILE` to trust it by name.
+If the console has the certificate it came with, add `--insecure` to `init`. To
+check the certificate instead, leave that out, set `ca_bundle = "FILE"` in
+`ubitofu.toml` to the certificate that signed it, and make this machine trust the
+same file for the provider, which does not read `ubitofu.toml`. On Linux,
+`export SSL_CERT_FILE=FILE` does that for one shell.
 
 `doctor` ends with `Every check passed.` or gives one fix for each thing that is
 wrong. `generate` writes what it found to `reconciled_new.tf` and what it left
