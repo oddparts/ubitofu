@@ -444,7 +444,12 @@ func notify(ctx context.Context, o options, title, message, url string) error {
 		return nil
 	}
 	cmd := exec.CommandContext(ctx, "sh", "-c", o.notify)
-	cmd.Env = append(os.Environ(), "UBITOFU_TITLE="+title, "UBITOFU_MESSAGE="+message, "UBITOFU_URL="+url)
+	// Its credentials are its own: ubitofu's reach the controller and the state.
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		return slices.Contains(o.private, name) && !strings.HasPrefix(name, "NOTIFY_")
+	})
+	cmd.Env = append(cmd.Env, "UBITOFU_TITLE="+title, "UBITOFU_MESSAGE="+message, "UBITOFU_URL="+url)
 	cmd.Stdout, cmd.Stderr = o.stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("the notification command: %w", err)

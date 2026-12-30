@@ -510,15 +510,48 @@ func TestPullRequestEventsAreRefused(t *testing.T) {
 func TestEnvironment(t *testing.T) {
 	t.Setenv("A_KEY", "")
 	var out bytes.Buffer
-	if err := setEnvironment("# comment\n\nA_KEY=v=1\n", &out); err != nil || os.Getenv("A_KEY") != "v=1" || out.String() != "::add-mask::v=1\n" {
+	if _, err := setEnvironment("# comment\n\nA_KEY=v=1\n", &out); err != nil || os.Getenv("A_KEY") != "v=1" || out.String() != "::add-mask::v=1\n" {
 		t.Errorf("%v %q %q", err, os.Getenv("A_KEY"), out.String())
 	}
 	t.Setenv("TF_VAR_unifi_key", "")
-	if err := setEnvironment("TF_VAR_unifi_key=v", io.Discard); err != nil || os.Getenv("TF_VAR_unifi_key") != "v" {
+	if _, err := setEnvironment("TF_VAR_unifi_key=v", io.Discard); err != nil || os.Getenv("TF_VAR_unifi_key") != "v" {
 		t.Errorf("a lower-case variable was refused: %v", err)
 	}
-	if err := setEnvironment("hunter2", io.Discard); err == nil || strings.Contains(err.Error(), "hunter2") {
+	if _, err := setEnvironment("hunter2", io.Discard); err == nil || strings.Contains(err.Error(), "hunter2") {
 		t.Errorf("want an error that repeats nothing: %v", err)
+	}
+}
+
+// Only a forge's runner takes the mask command; elsewhere it prints the secret.
+func TestSecretsAreMaskedOnlyUnderActions(t *testing.T) {
+	for _, actions := range []bool{false, true} {
+		t.Setenv("A_KEY", "")
+		var out bytes.Buffer
+		env := map[string]string{"UBITOFU_ENV": "A_KEY=hunter2"}
+		if actions {
+			env["GITHUB_ACTIONS"] = "true"
+		}
+		_ = run(t.Context(), []string{"gate", "--config", "none.toml"}, func(k string) string { return env[k] }, options{stdout: &out})
+		if strings.Contains(out.String(), "hunter2") != actions {
+			t.Errorf("actions=%t: %q", actions, out.String())
+		}
+	}
+}
+
+func TestTheHookGetsOnlyItsOwnSecrets(t *testing.T) {
+	for _, name := range []string{"UNIFI_PASSWORD", "NOTIFY_TOKEN", "FROM_JOB"} {
+		t.Setenv(name, name+"-value")
+	}
+	out := filepath.Join(t.TempDir(), "env")
+	o := options{stdout: io.Discard, notify: "env >" + out, private: []string{"UNIFI_PASSWORD", "NOTIFY_TOKEN"}}
+	if err := notify(t.Context(), o, "title", "message", "url"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(out)
+	for name, want := range map[string]bool{"UNIFI_PASSWORD-value": false, "NOTIFY_TOKEN-value": true, "FROM_JOB-value": true, "UBITOFU_TITLE=title": true} {
+		if strings.Contains(string(got), name) != want {
+			t.Errorf("%s in the hook's environment: want %t", name, want)
+		}
 	}
 }
 

@@ -15,7 +15,8 @@ you name.
 - A view-only UniFi account or key.
 - A secret `UNIFI_CAPTURE_ENV` of `NAME=value` lines, one value per line: the
   UniFi credential, every `TF_VAR_*` the module needs and the state backend's
-  credentials.
+  credentials. The `notify` command gets none of them but those whose name starts
+  with `NOTIFY_`.
 - On GitHub, "Allow GitHub Actions to create and approve pull requests". Pull
   requests and merges made with the job's own token start no other workflows: if
   a merge should deploy, put another token in a secret `UNIFI_CAPTURE_TOKEN`.

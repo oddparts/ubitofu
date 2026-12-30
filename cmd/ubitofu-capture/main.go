@@ -41,7 +41,8 @@ type options struct {
 	apiURL      string
 	token       string
 	runURL      string
-	environment string // KEY=value lines
+	environment string   // KEY=value lines
+	private     []string // the names set from environment
 	connect     func(context.Context, config.Config) (controllerInfo, error)
 	stdout      io.Writer
 	retryAfter  time.Duration
@@ -89,8 +90,15 @@ func run(ctx context.Context, args []string, getenv func(string) string, o optio
 	if strings.HasPrefix(o.eventName, "pull_request") {
 		return fmt.Errorf("refusing to run for a %s event: run on a schedule, by hand or after a push", o.eventName)
 	}
+	// Anywhere else a mask would show the secret it is meant to hide.
+	masks := io.Discard
+	if getenv("GITHUB_ACTIONS") == "true" {
+		masks = o.stdout
+	}
+	private, err := setEnvironment(o.environment, masks)
+	o.private = private
 	// The token is for this program alone, not for tofu's providers or the hook.
-	if err := errors.Join(os.Unsetenv("UBITOFU_TOKEN"), os.Unsetenv("UBITOFU_ENV"), setEnvironment(o.environment, o.stdout)); err != nil {
+	if err := errors.Join(os.Unsetenv("UBITOFU_TOKEN"), os.Unsetenv("UBITOFU_ENV"), err); err != nil {
 		return err
 	}
 	switch mode {
@@ -107,8 +115,9 @@ func run(ctx context.Context, args []string, getenv func(string) string, o optio
 // OpenTofu's TF_VAR_ names are often lower case.
 var variable = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// setEnvironment exports KEY=value lines and masks each value in the job log.
-func setEnvironment(lines string, out io.Writer) error {
+// setEnvironment exports KEY=value lines and returns their names. It writes a
+// command to mask each value to masks.
+func setEnvironment(lines string, masks io.Writer) (names []string, err error) {
 	scanner := bufio.NewScanner(strings.NewReader(lines))
 	for n := 1; scanner.Scan(); n++ {
 		line := strings.TrimSpace(scanner.Text())
@@ -118,16 +127,17 @@ func setEnvironment(lines string, out io.Writer) error {
 		name, value, ok := strings.Cut(line, "=")
 		if !ok || !variable.MatchString(name) {
 			// The line may be a secret, so only its number is said.
-			return fmt.Errorf("env line %d is not NAME=value", n)
+			return nil, fmt.Errorf("env line %d is not NAME=value", n)
 		}
 		if value != "" {
-			_, _ = fmt.Fprintln(out, "::add-mask::"+value)
+			_, _ = fmt.Fprintln(masks, "::add-mask::"+value)
 		}
 		if err := os.Setenv(name, value); err != nil {
-			return err
+			return nil, err
 		}
+		names = append(names, name)
 	}
-	return scanner.Err()
+	return names, scanner.Err()
 }
 
 // gate refuses an apply while UniFi holds anything the code does not.
