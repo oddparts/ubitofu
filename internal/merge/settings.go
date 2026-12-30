@@ -199,6 +199,9 @@ func (m *merger) compare(at place, pending bool, state, desired, live value.Valu
 	// applying it would revert UniFi's.
 	revert := m.o.Importing && at.omitted
 	switch {
+	// The base holds no secret, so whether UniFi rotated this one cannot be told.
+	case m.o.Importing && secretDiffers(desired, live):
+		m.say(at, Attention, SecretChanged, value.Unknown(), value.Unknown())
 	case live.Kind() == value.KindSecret:
 		unseen := from.Kind() == value.KindUnknown && desired.Kind() == value.KindSecret
 		if !value.Equal(desired, live) && (unseen || len(value.Diff(from, live)) > 0) {

@@ -493,6 +493,17 @@ func TestACreateOfWhatUniFiHasNeedsAPerson(t *testing.T) {
 	check(t, "known", lines(Decide(Input{Objects: []Object{o}})), "attention create_of_existing_object")
 }
 
+// The base file holds no secret, so nothing shows whether UniFi or the code moved.
+func TestAPendingImportNeverOverwritesASecret(t *testing.T) {
+	account := func(psk value.Value) value.Value { return obj(m{"name": str("a"), "password": psk, "keys": list(psk)}) }
+	const changed = "attention live_secret_change_uncapturable "
+	o := object(null, account(secret("live")), account(secret("live")))
+	o.Importing = true
+	check(t, "same", lines(Decide(Input{Objects: []Object{o}})))
+	o.Desired = account(secret("old"))
+	check(t, "rotated", lines(Decide(Input{Objects: []Object{o}})), changed+"keys", changed+"password")
+}
+
 func TestChangedID(t *testing.T) {
 	gone := func(address, key string) Object {
 		o := object(name("a"), name("a"), null)

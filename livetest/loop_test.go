@@ -401,9 +401,9 @@ func TestMissingSecretThenApply(t *testing.T) {
 		t.Run(c.typ, func(t *testing.T) {
 			g := newGroups(t, 2)
 			l := newLoop(g.s)
-			secret := passphrase("alpha-" + kebab(kind{typ: c.typ}))
+			secret, rotated := passphrase("alpha-"+kebab(kind{typ: c.typ})), passphrase("rotated-"+kebab(kind{typ: c.typ}))
 			if c.typ == "unifi_vpn_client" {
-				secret = wireguardKey(secret)
+				secret, rotated = wireguardKey(secret), wireguardKey(rotated)
 			}
 			body := c.body(site{t, g.ui}, secret)
 			id := idOf(g.ui.create(t, c.collection, body))
@@ -432,6 +432,11 @@ func TestMissingSecretThenApply(t *testing.T) {
 				t.Errorf("the failed apply wrote: %v", w)
 			}
 			g.s.supply()
+			g.ui.edit(t, c.collection, id, c.body(site{t, g.ui}, rotated))
+			if l.gate() {
+				t.Error("the apply was let through, and would put back the secret UniFi had before")
+			}
+			g.ui.edit(t, c.collection, id, body)
 			if !l.gate() {
 				t.Fatal("still refused with the secret supplied")
 			}
