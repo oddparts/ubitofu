@@ -161,8 +161,11 @@ func (m *merger) edited(at place, state, desired value.Value) []string {
 		}
 		return out
 	}
+	// Diff skips a value that only an apply gives. One the code gives is an edit.
+	changed := len(value.Diff(state, desired)) > 0 || m.o.Unresolved[at.path] ||
+		desired.Kind() == value.KindUnknown && state.Kind() != value.KindUnknown
 	// What the code leaves out is the provider's default, unless it was removed.
-	if at.omitted && desired.Kind() != value.KindNull || len(value.Diff(state, desired)) == 0 {
+	if at.omitted && desired.Kind() != value.KindNull || !changed {
 		return nil
 	}
 	return []string{at.path}

@@ -135,7 +135,7 @@ func unexcused(schema Schema, group []Import, plan Plan, diags []diagnostic) []d
 			if path == nil {
 				return false
 			}
-			a := attribute(schema[typ], attributePath(path[1]))
+			a := Attribute(schema[typ], attributePath(path[1]))
 			return a != nil && a.Required && a.Sensitive
 		case "Invalid Attribute Combination":
 			return oneOfSecrets(schema[typ], plan, d)
@@ -154,7 +154,7 @@ func oneOfSecrets(block *tfjson.SchemaBlock, plan Plan, d diagnostic) bool {
 	held := false
 	for _, expression := range strings.Split(elementIndex.ReplaceAllString(list[1], ""), ",") {
 		path := attributePath(expression)
-		a := attribute(block, path)
+		a := Attribute(block, path)
 		if a == nil || !a.Sensitive && !a.WriteOnly {
 			return false
 		}
@@ -183,8 +183,8 @@ func attributePath(expression string) []string {
 	return path
 }
 
-// attribute is the schema of the attribute at path, nil if there is none.
-func attribute(block *tfjson.SchemaBlock, path []string) *tfjson.SchemaAttribute {
+// Attribute is the schema of the attribute at path, nil if there is none.
+func Attribute(block *tfjson.SchemaBlock, path []string) *tfjson.SchemaAttribute {
 	if block == nil {
 		return nil
 	}

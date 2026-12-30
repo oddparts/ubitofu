@@ -99,6 +99,23 @@ func TestACreateOfAClientUniFiKnows(t *testing.T) {
 	}
 }
 
+func TestAListHoldsAValueOnlyAnApplyGives(t *testing.T) {
+	schema := tofu.Schema{"unifi_wan_sla": {Attributes: map[string]*tfjson.SchemaAttribute{
+		"monitors": {Optional: true, AttributeNestedType: &tfjson.SchemaNestedAttributeType{
+			NestingMode: tfjson.SchemaNestingModeList,
+			Attributes:  map[string]*tfjson.SchemaAttribute{"target": {Optional: true}, "interval": {Optional: true, Computed: true}},
+		}},
+	}}}
+	for member, want := range map[string]bool{"target": true, "interval": false} {
+		change := tofu.Change{Type: "unifi_wan_sla", Desired: value.Object(map[string]value.Value{
+			"monitors": value.List(value.Object(map[string]value.Value{member: value.Unknown()})),
+		})}
+		if got := newCode(emptyModule(t), schema, tofu.Plan{}).unresolved(change, nil); got["monitors"] != want {
+			t.Errorf("%s: %v", member, got)
+		}
+	}
+}
+
 func TestWhatOnlyTheProviderSetsIsDropped(t *testing.T) {
 	block := &tfjson.SchemaBlock{
 		Attributes: map[string]*tfjson.SchemaAttribute{

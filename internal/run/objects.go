@@ -36,6 +36,7 @@ func objects(c *code, plan tofu.Plan, inv controller.Inventory, site string) ([]
 			Keys: p.ElementKeys,
 		}
 		o.Omitted, o.Ignored = c.settings(change, p.ElementKeys)
+		o.Unresolved = c.unresolved(change, p.ElementKeys)
 		now := change.Live
 		if now.Kind() == value.KindNull {
 			now = change.Base

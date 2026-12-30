@@ -390,7 +390,7 @@ func TestDeletionLimit(t *testing.T) {
 
 // The code changed an object that UniFi deleted: deleting it would lose the change.
 func TestDeletedInUniFiAndChangedInCode(t *testing.T) {
-	state := obj(m{"id": str("1"), "name": str("a"), "note": str("x"), "psk": secret("s"), "p": list(port(1, "a"))})
+	state := obj(m{"id": str("1"), "name": str("a"), "note": str("x"), "psk": secret("s"), "p": list(port(1, "a")), "l": list(str("a"))})
 	planned := func(change m) value.Value { // as a plan to create it again
 		out := state.Members()
 		out["id"] = unknown
@@ -412,7 +412,25 @@ func TestDeletedInUniFiAndChangedInCode(t *testing.T) {
 		{name: "a value changed", code: m{"note": str("y")}, want: "attention delete_modify_conflict"},
 		{name: "a value removed", code: m{"note": null}, want: "attention delete_modify_conflict"},
 		{name: "a secret changed", code: m{"psk": secret("t")}, want: "attention delete_modify_conflict"},
-		{name: "a secret withheld", code: m{"psk": unknown}, want: "delete controller_resource_deleted"},
+		{name: "a value only an apply gives", code: m{"note": unknown}, want: "attention delete_modify_conflict"},
+		{name: "a secret only an apply gives", code: m{"psk": unknown}, want: "attention delete_modify_conflict"},
+		{
+			name: "a secret the code does not write", code: m{"psk": unknown}, want: "delete controller_resource_deleted",
+			with: func(o *Object) { o.Omitted["psk"] = true },
+		},
+		{
+			name: "a secret the provider withholds", code: m{"psk": unknown}, want: "delete controller_resource_deleted",
+			with: func(o *Object) {
+				was := o.Base.Members()
+				was["psk"] = unknown
+				o.Base = obj(was)
+			},
+		},
+		{
+			name: "a list with a value only an apply gives", code: m{"l": list(unknown)}, want: "attention delete_modify_conflict",
+			with: func(o *Object) { o.Unresolved = map[string]bool{"l": true} },
+		},
+		{name: "a list with the provider's value", code: m{"l": list(unknown)}, want: "delete controller_resource_deleted"},
 		{name: "an element changed", code: m{"p": list(port(1, "b"))}, want: "attention delete_modify_conflict"},
 		{name: "a capture not applied", code: m{"p": list(port(1, "b"))}, base: captured, want: "delete controller_resource_deleted"},
 		{name: "a capture changed since", code: m{"p": list(port(1, "c"))}, base: captured, want: "attention delete_modify_conflict"},
@@ -422,11 +440,11 @@ func TestDeletedInUniFiAndChangedInCode(t *testing.T) {
 		},
 		{
 			name: "the provider's own default", code: m{"note": str("y")}, want: "delete controller_resource_deleted",
-			with: func(o *Object) { o.Omitted = map[string]bool{"note": true} },
+			with: func(o *Object) { o.Omitted["note"] = true },
 		},
 	} {
 		o := object(state, planned(tt.code), null)
-		o.Listing, o.Keys = NotListed, map[string]string{"p": "index"}
+		o.Listing, o.Keys, o.Omitted = NotListed, map[string]string{"p": "index"}, map[string]bool{"id": true}
 		if tt.with != nil {
 			tt.with(&o)
 		}

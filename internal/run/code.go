@@ -165,10 +165,11 @@ func (c *code) settings(change tofu.Change, keys map[string]string) (omitted, ig
 	steps := map[string][]edit.Step{}
 	declared := bodies(c.resource(change.Address))
 	for _, side := range []value.Value{change.Base, change.Desired, change.Live} {
-		walk(side, "", "", nil, keys, func(path string, at []edit.Step) {
+		walk(side, "", "", nil, keys, func(path string, at []edit.Step, _ value.Value) {
 			steps[path] = at
 			// What cannot be read counts as written: the edit then says why not.
-			if declared != nil && !slices.ContainsFunc(declared, func(b *hclsyntax.Body) bool { return c.written(b, at) }) {
+			computed, _ := schemaAt(c.schema[change.Type], at)
+			if computed || declared != nil && !slices.ContainsFunc(declared, func(b *hclsyntax.Body) bool { return c.written(b, at) }) {
 				omitted[path] = true
 			}
 		})
@@ -180,14 +181,45 @@ func (c *code) settings(change tofu.Change, keys map[string]string) (omitted, ig
 	return omitted, ignored
 }
 
+// unresolved finds the lists merge compares whole in which the code gives a value
+// only an apply knows, and not the provider or a withheld secret.
+func (c *code) unresolved(change tofu.Change, keys map[string]string) map[string]bool {
+	out := map[string]bool{}
+	var given func(v value.Value, at []string) bool
+	given = func(v value.Value, at []string) bool {
+		if v.Kind() == value.KindUnknown {
+			a := tofu.Attribute(c.schema[change.Type], at)
+			return a == nil || !a.Computed && !a.Sensitive
+		}
+		for name, m := range v.Members() {
+			if given(m, append(slices.Clone(at), name)) {
+				return true
+			}
+		}
+		return slices.ContainsFunc(v.Elements(), func(e value.Value) bool { return given(e, at) })
+	}
+	walk(change.Desired, "", "", nil, keys, func(path string, steps []edit.Step, v value.Value) {
+		var at []string
+		for _, step := range steps {
+			if step.Key == "" {
+				at = append(at, step.Name)
+			}
+		}
+		if v.Kind() == value.KindList && keys[strings.Join(at, ".")] == "" && given(v, at) {
+			out[path] = true
+		}
+	})
+	return out
+}
+
 // walk visits every setting below v that merge could name.
-func walk(v value.Value, path, attr string, at []edit.Step, keys map[string]string, visit func(string, []edit.Step)) {
+func walk(v value.Value, path, attr string, at []edit.Step, keys map[string]string, visit func(string, []edit.Step, value.Value)) {
 	switch v.Kind() {
 	case value.KindObject:
 		for name, member := range v.Members() {
 			next := merge.Member(path, name)
 			steps := append(slices.Clone(at), edit.Step{Name: name})
-			visit(next, steps)
+			visit(next, steps, member)
 			walk(member, next, strings.TrimPrefix(merge.Member(attr, name), "."), steps, keys, visit)
 		}
 	case value.KindList:
@@ -202,7 +234,7 @@ func walk(v value.Value, path, attr string, at []edit.Step, keys map[string]stri
 			}
 			next := merge.Element(path, key, element)
 			steps := append(slices.Clone(at), edit.Step{Key: key, Is: is})
-			visit(next, steps)
+			visit(next, steps, element)
 			walk(element, next, attr, steps, keys, visit)
 		}
 	}
