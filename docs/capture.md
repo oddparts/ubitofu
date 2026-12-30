@@ -116,8 +116,10 @@ capture goes to review when:
 - a new object needs a secret;
 - it is the first since the controller, the provider or ubitofu changed
   (`ubitofu.versions.json` records what you last merged);
-- the last apply failed or did not stick, until one succeeds;
-- the controller restarted within the last hour.
+- the plan after it would give a setting another value than the plan before it;
+- the last apply failed, did not stick or was never confirmed, until one
+  succeeds;
+- the controller restarted within the last hour, or does not say when it did.
 
 Items that need you but wrote nothing, such as a conflict, do not hold up other
 captures; they are listed in the pull request and sent to `notify`. If you

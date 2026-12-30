@@ -212,12 +212,17 @@ func (l loop) reasons(ctx context.Context, rep report, files []string, before ma
 			out = append(out, "a file changed that ubitofu did not report, and it is left out: "+name)
 		}
 	}
-	if after, err := plan(ctx, l.cfg.Workdir); err != nil {
+	after, err := plan(ctx, l.cfg.Workdir)
+	again := after
+	if err == nil && len(unsettled(before, after, again, rep.captured())) > 0 {
+		again, err = plan(ctx, l.cfg.Workdir)
+	}
+	if err != nil {
 		// The error stays in the log: a provider may quote a value in it.
 		_, _ = fmt.Fprintln(l.stdout, err)
 		out = append(out, "tofu plan fails with the captured files; the run's log says how")
 	} else {
-		out = append(out, unsettled(before, after, rep.captured())...)
+		out = append(out, unsettled(before, after, again, rep.captured())...)
 	}
 	failed, err := l.repo.marker(ctx, l.branch("apply-failed"))
 	if err != nil {
@@ -227,7 +232,11 @@ func (l loop) reasons(ctx context.Context, rep report, files []string, before ma
 		out = append(out, strings.TrimSpace(failed))
 	}
 	// A controller that has just restarted may not list everything yet.
-	if info.uptime > 0 && info.uptime < l.minUptime {
+	switch {
+	case l.minUptime <= 0:
+	case info.uptime <= 0:
+		out = append(out, "the controller does not say how long it has been up, so it may have just restarted")
+	case info.uptime < l.minUptime:
 		out = append(out, fmt.Sprintf("the controller restarted %s ago", info.uptime.Round(time.Minute)))
 	}
 	return out, nil

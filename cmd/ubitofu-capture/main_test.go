@@ -334,6 +334,7 @@ func TestWhatNeedsAPerson(t *testing.T) {
 		"upgraded controller": {func(l *lab) { l.info.version = "11.0.0" }, "controller 10.0.1 is now 11.0.0"},
 		"upgraded ubitofu":    {func(l *lab) { l.set("version", "v2") }, "ubitofu v1 is now v2"},
 		"restarted":           {func(l *lab) { l.info.uptime = time.Minute }, "restarted"},
+		"no uptime":           {func(l *lab) { l.info.uptime = 0 }, "does not say how long"},
 		"new secret": {func(l *lab) {
 			l.captures("three", `{"severity":"blocking","reason_code":"secret_variable_needed","address":"unifi_x.c"}`)
 			l.set("exit", "3")
@@ -343,6 +344,14 @@ func TestWhatNeedsAPerson(t *testing.T) {
 			l.set("before.json", planning("unifi_x.a", "update"))
 			l.set("after.json", planning("unifi_x.a", "update"))
 		}, "captured setting name"},
+		"another value": {func(l *lab) {
+			l.set("before.json", planning("unifi_x.z", "update"))
+			l.set("after.json", strings.Replace(planning("unifi_x.z", "update"), `"name":"b"`, `"name":"hunter2"`, 1))
+		}, "unifi_x.z: the plan would now give name another value"},
+		"a value no longer known": {func(l *lab) {
+			l.set("before.json", planning("unifi_x.z", "update"))
+			l.set("after.json", strings.Replace(planning("unifi_x.z", "update"), `"after":{"name":"b"}`, `"after":{},"after_unknown":{"name":true}`, 1))
+		}, "unifi_x.z: the plan would now give name another value"},
 		"plan fails":      {func(l *lab) { l.set("plan-fails", "") }, "tofu plan fails"},
 		"an unknown file": {func(l *lab) { l.set("edit.sh", "echo x >main.tf; echo x >stray.tf") }, "net/stray.tf"},
 	} {
@@ -356,6 +365,9 @@ func TestWhatNeedsAPerson(t *testing.T) {
 			}
 			if l.show("ubitofu/review", "net/stray.tf") != "" {
 				t.Error("a file ubitofu did not report was committed")
+			}
+			if strings.Contains(p.Body+l.out.String(), "hunter2") {
+				t.Error("a planned value was shown")
 			}
 		})
 	}

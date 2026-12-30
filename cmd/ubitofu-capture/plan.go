@@ -20,6 +20,13 @@ import (
 type change struct {
 	actions []string
 	attrs   []string // top-level attributes it would change
+	// What it would write, and what of that is not known yet. They can be
+	// secret, so nothing may print them.
+	after, unknown map[string]any
+}
+
+func (c change) proposes(other change, attr string) bool {
+	return reflect.DeepEqual(c.after[attr], other.after[attr]) && reflect.DeepEqual(c.unknown[attr], other.unknown[attr])
 }
 
 // plan returns every resource the next apply would change. The plan file holds
@@ -73,7 +80,9 @@ func changes(show []byte) (map[string]change, error) {
 			} `json:"change"`
 		} `json:"resource_changes"`
 	}
-	if err := json.Unmarshal(show, &doc); err != nil || doc.Format == "" {
+	decoder := json.NewDecoder(bytes.NewReader(show))
+	decoder.UseNumber() // a float would round a long number
+	if err := decoder.Decode(&doc); err != nil || doc.Format == "" {
 		return nil, fmt.Errorf("tofu show -json: not a plan")
 	}
 	out := map[string]change{}
@@ -81,7 +90,7 @@ func changes(show []byte) (map[string]change, error) {
 		if slices.Equal(rc.Change.Actions, []string{"no-op"}) {
 			continue
 		}
-		c := change{actions: rc.Change.Actions}
+		c := change{actions: rc.Change.Actions, after: rc.Change.After, unknown: rc.Change.Unknown}
 		names := map[string]bool{}
 		for _, side := range []map[string]any{rc.Change.Before, rc.Change.After, rc.Change.Unknown} {
 			for name := range side {
@@ -102,8 +111,10 @@ func changes(show []byte) (map[string]change, error) {
 }
 
 // unsettled says why a capture did more than record: after it, a plan may only
-// propose what it proposed before, and nothing about a captured setting.
-func unsettled(before, after map[string]change, captured map[string][]string) []string {
+// propose what it proposed before, and nothing about a captured setting. again is
+// a second plan after it: what differs there too, such as a time, is no effect of
+// the capture.
+func unsettled(before, after, again map[string]change, captured map[string][]string) []string {
 	var out []string
 	for address, a := range after {
 		b, was := before[address]
@@ -122,6 +133,8 @@ func unsettled(before, after map[string]change, captured map[string][]string) []
 				out = append(out, fmt.Sprintf("%s: the plan still changes the captured setting %s", address, attr))
 			case !slices.Contains(b.attrs, attr):
 				out = append(out, fmt.Sprintf("%s: the plan would now change %s", address, attr))
+			case !a.proposes(b, attr) && a.proposes(again[address], attr):
+				out = append(out, fmt.Sprintf("%s: the plan would now give %s another value", address, attr))
 			}
 		}
 	}
