@@ -74,8 +74,8 @@ var words = map[string]wording{
 	merge.DeletionLimit: {blocking, "", "If the deletion is wrong, recreate the object in UniFi."},
 	merge.DeletionWaits: {blocking, "Not deleted: UniFi's lists are incomplete, so more objects may be gone.", "Fix what the other items say about UniFi's lists, then run again."},
 	merge.PlanStale: {
-		blocking, "UniFi has changed since the saved plan was made, and applying that plan could undo the change.",
-		"Discard the plan. Capture what changed in UniFi, then make a new plan.",
+		blocking, "UniFi or the code has changed since the saved plan was made, so applying that plan could undo the change.",
+		"Discard the plan. Capture what changed in UniFi, if anything, then make a new plan.",
 	},
 	merge.NewObject: {info, "New in UniFi.", ""},
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/zclconf/go-cty/cty"
+	"github.com/zclconf/go-cty/cty/function"
 	ctyjson "github.com/zclconf/go-cty/cty/json"
 
 	"oddparts.dev/ubitofu/internal/config"
@@ -45,6 +46,7 @@ type world struct {
 		Value     any
 		Sensitive bool
 	}
+	Now string // what plantimestamp gives
 	// The tofu command that fails; "hang" and "hang-import" are plans that wait,
 	// and "dies-at-import" fails every plan from the first import on.
 	Fail string
@@ -230,7 +232,12 @@ func (w world) plan(generates bool) (object, error) {
 		variables[name] = asCty(v.Value)
 	}
 	roots["data"], roots["var"] = cty.ObjectVal(data), cty.ObjectVal(variables)
-	eval := &hcl.EvalContext{Variables: roots}
+	eval := &hcl.EvalContext{Variables: roots, Functions: map[string]function.Function{
+		"plantimestamp": function.New(&function.Spec{
+			Type: function.StaticReturnType(cty.String),
+			Impl: func([]cty.Value, cty.Type) (cty.Value, error) { return cty.StringVal(w.Now), nil },
+		}),
+	}}
 	evaluate := func(a *hclsyntax.Attribute) (any, error) {
 		v, diags := a.Expr.Value(eval)
 		if diags.HasErrors() {

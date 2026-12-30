@@ -78,6 +78,32 @@ func TestUnknownTypeIsNotListed(t *testing.T) {
 	}
 }
 
+// The planned values can be the same while the plans do different things.
+func TestASavedPlanMustActAsAFreshOne(t *testing.T) {
+	object := func(id string) value.Value {
+		return value.Object(map[string]value.Value{"id": value.FromCty(cty.StringVal(id))})
+	}
+	plan := func(id, importID string, actions ...tfjson.Action) tofu.Plan {
+		return tofu.Plan{Changes: []tofu.Change{{
+			Address: "random_pet.a", Type: "random_pet", Live: object(id), Desired: object("1"),
+			ImportID: importID, Applies: true, Actions: actions,
+		}}}
+	}
+	fresh := plan("1", "1", tfjson.ActionUpdate)
+	for name, saved := range map[string]tofu.Plan{
+		"replaces":        plan("1", "1", tfjson.ActionDelete, tfjson.ActionCreate),
+		"imports another": plan("1", "2", tfjson.ActionUpdate),
+		"another object":  plan("2", "1", tfjson.ActionUpdate),
+	} {
+		if got := outdated(emptyModule(t), nil, saved, fresh); len(got) != 1 || got[0].Reason != merge.PlanStale {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+	if got := outdated(emptyModule(t), nil, fresh, fresh); len(got) != 0 {
+		t.Errorf("the same plan: %+v", got)
+	}
+}
+
 // UniFi keeps a record of every client it has seen, also without a fixed IP.
 func TestACreateOfAClientUniFiKnows(t *testing.T) {
 	inv := controller.Inventory{Records: []controller.Record{{Endpoint: "rest/user", ImportID: "00:00:5e:00:53:01"}}}

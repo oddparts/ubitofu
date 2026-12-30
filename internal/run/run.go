@@ -178,7 +178,7 @@ func reconcile(ctx context.Context, opts Options, rep *report.Report) error {
 		if err != nil {
 			return err
 		}
-		stale = outdated(schema, saved, plan)
+		stale = outdated(m, schema, saved, plan)
 	}
 
 	// Decide, then build every new file in memory.

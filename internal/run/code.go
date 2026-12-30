@@ -139,31 +139,12 @@ func (c *code) resource(address string) *module.Resource {
 	return c.m.Resources[name]
 }
 
-// bodies are every block that declares r, or nil if one is JSON.
-func bodies(r *module.Resource) []*hclsyntax.Body {
-	if r == nil || r.Block == nil {
-		return nil
-	}
-	out := []*hclsyntax.Body{r.Block.Body}
-	for _, f := range r.Overrides {
-		if f.Body == nil {
-			return nil
-		}
-		for _, b := range f.Body.Blocks {
-			if b.Type == "resource" && len(b.Labels) == 2 && b.Labels[0]+"."+b.Labels[1] == r.Address {
-				out = append(out, b.Body)
-			}
-		}
-	}
-	return out
-}
-
 // settings returns which of an object's settings the code does not write and
 // which are in ignore_changes, by the paths merge uses.
 func (c *code) settings(change tofu.Change, keys map[string]string) (omitted, ignored map[string]bool) {
 	omitted, ignored = map[string]bool{}, map[string]bool{}
 	steps := map[string][]edit.Step{}
-	declared := bodies(c.resource(change.Address))
+	declared := c.resource(change.Address).Bodies()
 	for _, side := range []value.Value{change.Base, change.Desired, change.Live} {
 		walk(side, "", "", nil, keys, func(path string, at []edit.Step, _ value.Value) {
 			steps[path] = at

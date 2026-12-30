@@ -36,7 +36,9 @@ type Change struct {
 	// Importing marks an object that is not in state yet, so Base is only the
 	// import's own read.
 	Importing bool
+	ImportID  string
 	Applies   bool // an apply of the plan would write or delete the object
+	Actions   tfjson.Actions
 }
 
 // Deliberately says nothing about the cause, which can quote the document.
@@ -83,8 +85,10 @@ func decodePlan(data []byte, schema Schema) (Plan, []string, error) {
 			secret.add(now.Change.BeforeSensitive)
 			secret.add(now.Change.AfterSensitive)
 			live, desired, unknown = now.Change.Before, now.Change.After, now.Change.AfterUnknown
-			c.Importing = now.Change.Importing != nil
-			c.Applies = !now.Change.Actions.NoOp()
+			if now.Change.Importing != nil {
+				c.Importing, c.ImportID = true, now.Change.Importing.ID
+			}
+			c.Applies, c.Actions = !now.Change.Actions.NoOp(), now.Change.Actions
 		}
 		base = live
 		if drifted {
