@@ -132,6 +132,21 @@ repository does not allow those. When `main` has required checks, the run that
 opens the pull request leaves it, and the next run merges it once they pass. If
 the forge still refuses then, you are told.
 
+`require-status` names commit statuses that a capture needs whether or not
+`main` requires them, one per line. A capture merges only when its newest commit
+has each of them with the state `success`. While one is missing or pending the
+capture waits and a later run merges it. If one failed, you are told once. On
+GitHub these are commit statuses, not check runs, so the name of a workflow job
+is never found; and in a private repository the job's own token cannot read
+them, so set `UNIFI_CAPTURE_TOKEN`.
+
+A capture is planned against one commit of `main` and is not merged if `main`
+has moved since. No forge can check that in the merge itself, so a commit pushed
+in that same second goes unseen. Protect `main` with "require branches to be up
+to date" (GitHub) or "block merge if pull request is outdated" (Forgejo) to
+close that gap. The plan and gate before the next apply look at both together
+in any case.
+
 A type that UniFi fails to list is such an item, and the rest is still captured.
 While it lasts, `gate` refuses to apply, because nobody can tell whether those
 objects have changed.

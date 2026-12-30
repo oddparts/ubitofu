@@ -30,6 +30,8 @@ type lab struct {
 	pulls             []*fakePull
 	requests          []string
 	mergeStatus       int
+	merging           func()              // called before a merge is answered
+	statuses          map[string][]string // by commit, oldest first: "name=state"
 	forgejo           bool
 	info              controllerInfo
 	out               bytes.Buffer
@@ -153,6 +155,17 @@ func (l *lab) serve(w http.ResponseWriter, r *http.Request) {
 	rest := r.URL.Path[strings.Index(r.URL.Path, "/repos/me/net")+len("/repos/me/net"):]
 	_, _ = fmt.Sscanf(rest, "/pulls/%d", &n)
 	switch {
+	case strings.HasSuffix(rest, "/statuses"):
+		list := []any{}
+		for i, s := range l.statuses[strings.Split(rest, "/")[2]] {
+			name, state, _ := strings.Cut(s, "=")
+			key := map[bool]string{false: "state", true: "status"}[l.forgejo]
+			// One to a page, newest first.
+			if n := len(l.statuses[strings.Split(rest, "/")[2]]) - i; r.URL.Query().Get("page") == fmt.Sprint(n) {
+				list = append(list, map[string]any{"id": i + 1, "context": name, key: state})
+			}
+		}
+		_ = json.NewEncoder(w).Encode(list)
 	case r.Method == http.MethodGet:
 		open := []any{}
 		for _, p := range l.pulls {
@@ -162,6 +175,9 @@ func (l *lab) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewEncoder(w).Encode(open)
 	case strings.HasSuffix(rest, "/merge"):
+		if l.merging != nil {
+			l.merging()
+		}
 		if l.mergeStatus != 0 {
 			w.WriteHeader(l.mergeStatus)
 			return
@@ -505,6 +521,80 @@ func TestACaptureMergesOnceItsChecksPass(t *testing.T) {
 	l.capture("--automerge", "--merge-method", "rebase")
 	if p := l.last(); !p.Merged || p.Number != 2 || p.How != "rebase" || l.notices() != before {
 		t.Errorf("want the same pull request merged by rebase: %+v\n%s", p, l.out.String())
+	}
+}
+
+func TestTheBaseMayMoveBetweenMergeAttempts(t *testing.T) {
+	l := accepted(t)
+	l.mergeStatus = http.StatusMethodNotAllowed
+	before := l.notices()
+	tries := 0
+	l.merging = func() {
+		if tries++; tries > 1 {
+			l.mergeStatus = 0 // the forge would take it now
+			return
+		}
+		tree := sh(t, l.origin, "rev-parse", "main^{tree}")
+		sh(t, l.origin, "update-ref", "refs/heads/main", sh(t, l.origin, "commit-tree", tree, "-p", "main", "-m", "other"))
+	}
+	l.capture("--automerge")
+	if p := l.last(); p.Merged || tries != 1 || l.notices() != before {
+		t.Errorf("merged onto a base it was not checked with, or told a person: %d tries %+v", tries, p)
+	}
+	l.merging, l.mergeStatus = nil, 0
+	l.capture("--automerge")
+	if p := l.last(); !p.Merged {
+		t.Errorf("the next run did not merge it: %+v\n%s", p, l.out.String())
+	}
+}
+
+func TestARequiredStatusDecidesTheMerge(t *testing.T) {
+	const flag = "deployment/plan"
+	for name, c := range map[string]struct {
+		statuses []string
+		merged   bool
+		told     int
+	}{
+		"missing":                {nil, false, 0},
+		"another name":           {[]string{"lint=success"}, false, 0},
+		"pending":                {[]string{flag + "=pending"}, false, 0},
+		"failed":                 {[]string{flag + "=pending", flag + "=failure"}, false, 1},
+		"cannot tell":            {[]string{flag + "=error"}, false, 1},
+		"successful":             {[]string{flag + "=pending", "lint=failure", flag + "=success"}, true, 0},
+		"pending again":          {[]string{flag + "=success", flag + "=pending"}, false, 0},
+		"passed after a failure": {[]string{flag + "=failure", flag + "=success"}, true, 0},
+	} {
+		for _, forgejo := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s forgejo=%t", name, forgejo), func(t *testing.T) {
+				l := accepted(t)
+				l.forgejo = forgejo
+				before := l.notices()
+				l.capture("--automerge", "--require-status", flag)
+				if l.last().Merged || l.notices() != before {
+					t.Fatalf("a new commit has no status yet: %+v", l.last())
+				}
+				l.statuses = map[string][]string{sh(t, l.origin, "rev-parse", "ubitofu/auto"): c.statuses}
+				for range 2 {
+					if !l.last().Merged {
+						l.capture("--automerge", "--require-status", flag)
+					}
+				}
+				if got := l.notices() - before; l.last().Merged != c.merged || got != c.told || len(l.pulls) != 2 {
+					t.Errorf("merged=%t told %d times, want %t and %d\n%s", l.last().Merged, got, c.merged, c.told, l.out.String())
+				}
+			})
+		}
+	}
+}
+
+func TestAStatusOfAnOlderHeadDoesNotCount(t *testing.T) {
+	l := accepted(t)
+	l.capture("--automerge", "--require-status", "plan")
+	l.statuses = map[string][]string{sh(t, l.origin, "rev-parse", "ubitofu/auto"): {"plan=success"}}
+	l.captures("four")
+	l.capture("--automerge", "--require-status", "plan")
+	if p := l.last(); p.Merged {
+		t.Errorf("the new commit has no status: %+v", p)
 	}
 }
 

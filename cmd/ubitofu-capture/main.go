@@ -32,20 +32,22 @@ type options struct {
 	mergeMethod string
 	allowDelete []string
 	holdDelete  []string
-	outcome     string
-	minUptime   time.Duration
-	notify      string
-	ubitofu     string
-	eventName   string
-	repository  string
-	apiURL      string
-	token       string
-	runURL      string
-	environment string   // KEY=value lines
-	private     []string // the names set from environment
-	connect     func(context.Context, config.Config) (controllerInfo, error)
-	stdout      io.Writer
-	retryAfter  time.Duration
+	// Statuses the proposal's commit needs before it is merged.
+	requireStatus []string
+	outcome       string
+	minUptime     time.Duration
+	notify        string
+	ubitofu       string
+	eventName     string
+	repository    string
+	apiURL        string
+	token         string
+	runURL        string
+	environment   string   // KEY=value lines
+	private       []string // the names set from environment
+	connect       func(context.Context, config.Config) (controllerInfo, error)
+	stdout        io.Writer
+	retryAfter    time.Duration
 }
 
 func main() {
@@ -73,6 +75,13 @@ func run(ctx context.Context, args []string, getenv func(string) string, o optio
 	flags.BoolVar(&o.automerge, "automerge", false, "merge captures that need nobody")
 	flags.StringVar(&o.mergeMethod, "merge-method", "squash", "`how` to merge them: squash, rebase or merge")
 	flags.StringVar(&allow, "allow-delete", "", "`addresses` to release from the deletion limit, separated by spaces or commas")
+	flags.Func("require-status", "merge a capture only once its commit has a successful status of this `name`; repeatable", func(name string) error {
+		if name == "" {
+			return errors.New("empty name")
+		}
+		o.requireStatus = append(o.requireStatus, name)
+		return nil
+	})
 	flags.StringVar(&o.outcome, "outcome", "", "applied: the apply's `result`, success or failure")
 	flags.StringVar(&o.notify, "notify", "", "shell `command` to run when a person is needed")
 	flags.DurationVar(&o.minUptime, "min-uptime", time.Hour, "a controller up for less than this has just restarted")

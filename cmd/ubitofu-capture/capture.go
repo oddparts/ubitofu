@@ -375,17 +375,28 @@ func (l loop) submit(ctx context.Context, f forge, head string, rep report, file
 	_, _ = fmt.Fprintln(l.stdout, "proposed", p.URL)
 
 	merged, waiting := false, false
+	var failed []string
 	if l.automerge && len(reasons) == 0 {
-		// The plan was checked against head; if the base moved, the next run checks again.
-		now, err := l.repo.remote(ctx, l.base)
-		if err != nil {
+		if waiting, failed, err = l.statuses(ctx, f, sha); err != nil {
 			return err
 		}
-		if now != head {
-			return nil
-		}
-		err = f.merge(ctx, p.Number, l.mergeMethod, sha)
-		if errors.Is(err, errNotYet) && !same {
+	}
+	switch {
+	case !l.automerge || len(reasons) > 0:
+	case len(failed) > 0:
+		reasons = []string{"not merged, because a required status failed: " + strings.Join(failed, ", ")}
+	case waiting:
+		_, _ = fmt.Fprintln(l.stdout, "not merged yet, a required status has not passed; the next run tries again")
+	default:
+		err = f.merge(ctx, p.Number, l.mergeMethod, sha, func() error {
+			// The plan was checked against head; if the base moved, the next run checks again.
+			now, err := l.repo.remote(ctx, l.base)
+			if err == nil && now != head {
+				err = errBaseMoved
+			}
+			return err
+		})
+		if errors.Is(err, errBaseMoved) || errors.Is(err, errNotYet) && !same {
 			// Its checks have only just started: the next run merges it, or says why not.
 			_, _ = fmt.Fprintln(l.stdout, "not merged yet, the next run tries again:", err)
 			waiting = true
@@ -422,6 +433,25 @@ func (l loop) submit(ctx context.Context, f forge, head string, rep report, file
 		subject = "UniFi captured; something else needs you"
 	}
 	return l.tell(ctx, subject, news, p.URL, news+tree)
+}
+
+// statuses says whether a required status of the proposal's own commit has yet to
+// pass, and which failed.
+func (l loop) statuses(ctx context.Context, f forge, sha string) (waiting bool, failed []string, err error) {
+	if len(l.requireStatus) == 0 {
+		return false, nil, nil
+	}
+	states, err := f.statuses(ctx, sha)
+	for _, name := range l.requireStatus {
+		switch states[name] {
+		case "success":
+		case "", "pending":
+			waiting = true
+		default:
+			failed = append(failed, name)
+		}
+	}
+	return waiting, failed, err
 }
 
 // items names what needs a person, without any value.

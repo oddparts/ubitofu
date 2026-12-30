@@ -135,14 +135,48 @@ func (f forge) close(ctx context.Context, branch, base string) error {
 // errNotYet is the answer to a merge while required checks have not passed.
 var errNotYet = errors.New("the forge does not allow it")
 
-// merge merges the pull request, only while its head is still sha.
-func (f forge) merge(ctx context.Context, number int, how, sha string) error {
+// errBaseMoved is that the base branch got a commit the capture was not checked with.
+var errBaseMoved = errors.New("the base branch has moved")
+
+// statuses returns the newest state of each commit status of sha, by name.
+func (f forge) statuses(ctx context.Context, sha string) (map[string]string, error) {
+	states, newest := map[string]string{}, map[string]int64{}
+	for page := 1; ; page++ {
+		var list []struct {
+			ID      int64  `json:"id"`
+			Context string `json:"context"`
+			State   string `json:"state"`  // GitHub
+			Status  string `json:"status"` // Forgejo
+		}
+		if _, err := f.do(ctx, http.MethodGet, fmt.Sprintf("/commits/%s/statuses?limit=50&per_page=50&page=%d", sha, page), nil, &list); err != nil {
+			return nil, err
+		}
+		for _, s := range list {
+			if s.ID >= newest[s.Context] {
+				newest[s.Context], states[s.Context] = s.ID, s.State+s.Status
+			}
+		}
+		if len(list) == 0 {
+			return states, nil
+		}
+		if page == 100 {
+			return nil, fmt.Errorf("commit %s has too many statuses", sha)
+		}
+	}
+}
+
+// merge merges the pull request, only while its head is still sha. No forge takes
+// the base's commit too, so check looks at it before each try.
+func (f forge) merge(ctx context.Context, number int, how, sha string, check func() error) error {
 	method, path := http.MethodPut, fmt.Sprintf("/pulls/%d/merge", number)
 	body := map[string]string{"merge_method": how, "sha": sha}
 	if f.forgejo {
 		method, body = http.MethodPost, map[string]string{"Do": how, "head_commit_id": sha}
 	}
 	for try := 1; ; try++ {
+		if err := check(); err != nil {
+			return err
+		}
 		status, err := f.do(ctx, method, path, body, nil)
 		// Both forges answer 405 until they have worked out that a new pull request can merge.
 		if status != http.StatusMethodNotAllowed {
