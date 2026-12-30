@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -104,6 +105,7 @@ func newLab(t *testing.T) *lab {
 	write(t, filepath.Join(bin, "ubitofu"), fakeUbitofu)
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	t.Setenv("CTL", l.ctl)
+	t.Setenv("NOTIFY_CTL", l.ctl)
 	t.Setenv("UNIFI_API_KEY", "key")
 	sh(t, root, "init", "--quiet", "--bare", "--initial-branch=main", l.origin)
 	sh(t, l.work, "init", "--quiet", "--initial-branch=main")
@@ -218,8 +220,8 @@ func (l *lab) run(args ...string) error {
 		"GITHUB_EVENT_NAME": "schedule", "GITHUB_REPOSITORY": "me/net", "GITHUB_API_URL": api, "UBITOFU_TOKEN": "tok",
 	}
 	l.out.Reset()
-	args = append(args, "--config", filepath.Join(l.work, "net", "ubitofu.toml"),
-		"--notify", `printf '%s|%s\n' "$UBITOFU_TITLE" "$UBITOFU_MESSAGE" >>"$CTL/notified"`)
+	args = slices.Insert(args, 1, "--config", filepath.Join(l.work, "net", "ubitofu.toml"),
+		"--notify", `printf '%s|%s\n' "$UBITOFU_TITLE" "$UBITOFU_MESSAGE" >>"$NOTIFY_CTL/notified"`)
 	return run(l.t.Context(), args, func(k string) string { return env[k] }, options{
 		stdout:  &l.out,
 		connect: func(context.Context, config.Config) (controllerInfo, error) { return l.info, nil },
@@ -726,14 +728,14 @@ func TestPullRequestEventsAreRefused(t *testing.T) {
 func TestEnvironment(t *testing.T) {
 	t.Setenv("A_KEY", "")
 	var out bytes.Buffer
-	if _, err := setEnvironment("# comment\n\nA_KEY=v=1\n", &out); err != nil || os.Getenv("A_KEY") != "v=1" || out.String() != "::add-mask::v=1\n" {
+	if err := setEnvironment("# comment\n\nA_KEY=v=1\n", &out); err != nil || os.Getenv("A_KEY") != "v=1" || out.String() != "::add-mask::v=1\n" {
 		t.Errorf("%v %q %q", err, os.Getenv("A_KEY"), out.String())
 	}
 	t.Setenv("TF_VAR_unifi_key", "")
-	if _, err := setEnvironment("TF_VAR_unifi_key=v", io.Discard); err != nil || os.Getenv("TF_VAR_unifi_key") != "v" {
+	if err := setEnvironment("TF_VAR_unifi_key=v", io.Discard); err != nil || os.Getenv("TF_VAR_unifi_key") != "v" {
 		t.Errorf("a lower-case variable was refused: %v", err)
 	}
-	if _, err := setEnvironment("hunter2", io.Discard); err == nil || strings.Contains(err.Error(), "hunter2") {
+	if err := setEnvironment("hunter2", io.Discard); err == nil || strings.Contains(err.Error(), "hunter2") {
 		t.Errorf("want an error that repeats nothing: %v", err)
 	}
 }
@@ -754,20 +756,27 @@ func TestSecretsAreMaskedOnlyUnderActions(t *testing.T) {
 	}
 }
 
-func TestTheHookGetsOnlyItsOwnSecrets(t *testing.T) {
-	for _, name := range []string{"UNIFI_PASSWORD", "NOTIFY_TOKEN", "FROM_JOB"} {
-		t.Setenv(name, name+"-value")
+// The controller's credential may come from the job itself, not from UBITOFU_ENV.
+func TestTheHookGetsNoCredentialsButItsOwn(t *testing.T) {
+	l := accepted(t)
+	for name, value := range map[string]string{
+		"UNIFI_API_KEY": "canary", "TF_VAR_psk": "canary", "AWS_SECRET_ACCESS_KEY": "canary", "RUN_URL": "canary",
+		"NOTIFY_TOKEN": "its-own", "https_proxy": "http://proxy.example.test", "LC_ALL": "C.UTF-8",
+	} {
+		t.Setenv(name, value)
 	}
-	out := filepath.Join(t.TempDir(), "env")
-	o := options{stdout: io.Discard, notify: "env >" + out, private: []string{"UNIFI_PASSWORD", "NOTIFY_TOKEN"}}
-	if err := notify(t.Context(), o, "title", "message", "url"); err != nil {
+	if err := l.run("applied", "--outcome", "failure", "--notify", `env >"$NOTIFY_CTL/hook"`); err != nil {
 		t.Fatal(err)
 	}
-	got, _ := os.ReadFile(out)
-	for name, want := range map[string]bool{"UNIFI_PASSWORD-value": false, "NOTIFY_TOKEN-value": true, "FROM_JOB-value": true, "UBITOFU_TITLE=title": true} {
-		if strings.Contains(string(got), name) != want {
-			t.Errorf("%s in the hook's environment: want %t", name, want)
+	data, _ := os.ReadFile(filepath.Join(l.ctl, "hook"))
+	got := string(data)
+	for _, want := range []string{"PATH=", "NOTIFY_TOKEN=its-own", "https_proxy=http", "LC_ALL=C.UTF-8", "UBITOFU_TITLE=UniFi"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the hook lacks %s", want)
 		}
+	}
+	if strings.Contains(got, "canary") {
+		t.Errorf("the hook got a variable that is not its own:\n%s", got)
 	}
 }
 

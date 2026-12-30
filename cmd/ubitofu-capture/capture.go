@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -492,6 +493,10 @@ func (l loop) tell(ctx context.Context, title, message, url, news string) error 
 	return l.repo.mark(ctx, l.branch("notified"), digest)
 }
 
+// hookVariable matches what the hook gets of the environment.
+var hookVariable = regexp.MustCompile(`^(PATH|HOME|TMPDIR|TZ|LANG|LANGUAGE|LC_.*|NOTIFY_.*|` +
+	`SSL_CERT_FILE|SSL_CERT_DIR|CURL_CA_BUNDLE|(?i:https?_proxy|all_proxy|no_proxy))$`)
+
 // notify hands the hook its text in the environment, never in the command.
 func notify(ctx context.Context, o options, title, message, url string) error {
 	_, _ = fmt.Fprintf(o.stdout, "%s\n%s\n%s\n", title, message, url)
@@ -499,10 +504,10 @@ func notify(ctx context.Context, o options, title, message, url string) error {
 		return nil
 	}
 	cmd := exec.CommandContext(ctx, "sh", "-c", o.notify)
-	// Its credentials are its own: ubitofu's reach the controller and the state.
+	// Nothing else: the job's own variables hold what reaches the controller and the state.
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(entry string) bool {
 		name, _, _ := strings.Cut(entry, "=")
-		return slices.Contains(o.private, name) && !strings.HasPrefix(name, "NOTIFY_")
+		return !hookVariable.MatchString(name)
 	})
 	cmd.Env = append(cmd.Env, "UBITOFU_TITLE="+title, "UBITOFU_MESSAGE="+message, "UBITOFU_URL="+url)
 	cmd.Stdout, cmd.Stderr = o.stdout, os.Stderr
