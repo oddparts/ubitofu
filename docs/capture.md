@@ -135,6 +135,13 @@ objects have changed.
 
 A run that finds five or more deletions, or every object of one type deleted,
 removes none of them. `deletion_limit = 20` in `ubitofu.toml` changes the five.
+Each of them then stays held until you release it or the object is back in UniFi,
+even when fewer than five are left.
 
-To release the deletion limit, run the capture by hand with the addresses in
-`allow-delete`. The release holds while that pull request stays open.
+To release deletions, run the capture by hand with their addresses in
+`allow-delete`. The release holds while that pull request stays open. The same
+releases an object that UniFi deleted while the code held a change to it that was
+not applied yet, which otherwise waits for you.
+
+No deletion is made while UniFi fails to list a type you manage, or while OpenTofu
+misses an object that UniFi's list does not show as gone. Other changes are.

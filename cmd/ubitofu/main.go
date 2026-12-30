@@ -60,6 +60,7 @@ type options struct {
 	dryRun           bool
 	detailedExitCode bool
 	allowDelete      []string
+	holdDelete       []string
 }
 
 // outcome is what a run that did not fail has to say about the exit code.
@@ -111,13 +112,18 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if command == "reconcile" {
 		flags.BoolVar(&opts.dryRun, "dry-run", false, "reconcile: report without writing")
 		flags.BoolVar(&opts.detailedExitCode, "detailed-exitcode", false, "reconcile: exit 4 when changes are pending; needs --dry-run")
-		flags.Func("allow-delete", "reconcile: allow removing the resource at `address`; repeatable", func(address string) error {
-			if address == "" {
-				return errors.New("empty address")
+		addresses := func(into *[]string) func(string) error {
+			return func(address string) error {
+				if address == "" {
+					return errors.New("empty address")
+				}
+				*into = append(*into, address)
+				return nil
 			}
-			opts.allowDelete = append(opts.allowDelete, address)
-			return nil
-		})
+		}
+		flags.Func("allow-delete", "reconcile: allow removing the resource at `address`; repeatable", addresses(&opts.allowDelete))
+		flags.Func("hold-delete", "reconcile: keep the resource at `address` until --allow-delete names it, "+
+			"as after an unmerged run that held it; repeatable", addresses(&opts.holdDelete))
 	}
 	help := func(w io.Writer) {
 		_, _ = fmt.Fprint(w, usage)

@@ -48,6 +48,7 @@ type Options struct {
 	TofuEnv     []string // nil inherits
 	DryRun      bool
 	AllowDelete []string
+	HoldDelete  []string    // deletions that an earlier, unmerged run held back
 	Warn        func(error) // failures that do not stop the run
 
 	generate bool // set by Generate
@@ -167,7 +168,11 @@ func reconcile(ctx context.Context, opts Options, rep *report.Report) error {
 
 	// Decide, then build every new file in memory.
 	code := newCode(m, schema, plan)
-	input := merge.Input{Base: captures, AllowDelete: opts.AllowDelete, DeletionLimit: opts.Config.DeletionLimit}
+	captures.Held = append(captures.Held, opts.HoldDelete...)
+	input := merge.Input{
+		Base: captures, AllowDelete: opts.AllowDelete, DeletionLimit: opts.Config.DeletionLimit,
+		Unread: slices.ContainsFunc(types(m), func(typ string) bool { return inv.Unread[typ] != "" }),
+	}
 	input.Objects, input.Unmanaged = objects(code, plan, inv, opts.Config.Site)
 	if opts.generate {
 		for i, u := range input.Unmanaged {
@@ -180,6 +185,7 @@ func reconcile(ctx context.Context, opts Options, rep *report.Report) error {
 	code.dropProviderOnly(&result)
 	result.Decisions = append(result.Decisions, reordered(plan)...)
 	warnUnused(opts, result.Decisions)
+	captures.Held = result.Held
 
 	editor, refused := code.edit(result.Decisions)
 	rep.Refused = refused

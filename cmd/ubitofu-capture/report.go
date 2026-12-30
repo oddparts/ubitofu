@@ -77,7 +77,7 @@ func (r report) title(upkeep bool) string {
 	}
 	switch {
 	case upkeep:
-		return "ubitofu: forget applied captures"
+		return "ubitofu: update the record of captures"
 	case len(deleted) == 0:
 		return "ubitofu: capture UniFi changes"
 	case len(deleted) > 3:

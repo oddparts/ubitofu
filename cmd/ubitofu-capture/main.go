@@ -31,6 +31,7 @@ type options struct {
 	automerge   bool
 	mergeMethod string
 	allowDelete []string
+	holdDelete  []string
 	outcome     string
 	minUptime   time.Duration
 	notify      string

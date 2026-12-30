@@ -44,8 +44,11 @@ var NotInState = value.Object(map[string]value.Value{"": value.Null()})
 // File is the content of the base file.
 type File struct {
 	Provider string
-	entries  map[setting]Entry
-	adopted  map[string][]string // by address, the unrecorded paths
+	// Held is the addresses whose deletion the limit held back and nobody has
+	// released. Without it the rest of a batch would pass once some are gone.
+	Held    []string
+	entries map[setting]Entry
+	adopted map[string][]string // by address, the unrecorded paths
 }
 
 type setting struct{ address, path string }
@@ -53,6 +56,7 @@ type setting struct{ address, path string }
 type document[E any] struct {
 	Version  int        `json:"version"`
 	Provider string     `json:"provider,omitempty"`
+	Held     []string   `json:"held_deletions,omitempty"`
 	Adopted  []adoption `json:"adopted,omitempty"`
 	Entries  []E        `json:"entries"`
 }
@@ -187,7 +191,7 @@ func Load(path string) (*File, error) {
 	if doc.Version != version {
 		return nil, fmt.Errorf("%s: unsupported version, want %d", path, version)
 	}
-	f := &File{Provider: doc.Provider, entries: map[setting]Entry{}}
+	f := &File{Provider: doc.Provider, Held: doc.Held, entries: map[setting]Entry{}}
 	for i, a := range doc.Adopted {
 		if a.Address == "" {
 			return nil, fmt.Errorf("%s: adopted object number %d has no address", path, i+1)
@@ -234,6 +238,7 @@ func (f *File) Encode() ([]byte, error) {
 		return cmp.Or(cmp.Compare(a.address, b.address), cmp.Compare(a.path, b.path))
 	})
 	doc := document[record]{Version: version, Provider: f.Provider, Entries: []record{}}
+	doc.Held = slices.Compact(slices.Sorted(slices.Values(f.Held)))
 	for _, address := range slices.Sorted(maps.Keys(f.adopted)) {
 		doc.Adopted = append(doc.Adopted, adoption{address, f.adopted[address]})
 	}

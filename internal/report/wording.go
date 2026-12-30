@@ -68,6 +68,7 @@ var words = map[string]wording{
 	},
 	// The message comes with the decision, and names the flag.
 	merge.DeletionLimit: {blocking, "", "If the deletion is wrong, recreate the object in UniFi."},
+	merge.DeletionWaits: {blocking, "Not deleted: UniFi's lists are incomplete, so more objects may be gone.", "Fix what the other items say about UniFi's lists, then run again."},
 	merge.NewObject:     {info, "New in UniFi.", ""},
 }
 
@@ -120,8 +121,11 @@ func (i *item) word(d merge.Decision, verb string) {
 	switch {
 	case d.Reason == merge.Reordered && d.Type == "unifi_firewall_policy":
 		i.Next = "To keep the order in the code, list the policies in a unifi_firewall_policy_order."
-	case d.Reason == merge.DeletionLimit:
+	case d.Message != "":
 		i.Message = d.Message
+		if d.Reason == merge.DeleteConflict {
+			i.Next = "To keep it, remove any import block for it and run tofu state rm on the address, so that the next apply creates it again."
+		}
 	case d.Reason == merge.Deleted && d.Kind == merge.Attention:
 		i.Message = "UniFi no longer lists this: it was deleted, or ubitofu's login cannot see it. ubitofu never removes this kind of object from the code by itself."
 		i.Next = "If it was deleted, remove its block and any import block from the code, or recreate it in UniFi. If not, use a login that can see it."

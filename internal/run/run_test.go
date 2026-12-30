@@ -368,6 +368,56 @@ func TestDeletionBrakeAndAllowDelete(t *testing.T) {
 	}
 }
 
+// The rest of a batch stays held in the runs after some of it was released.
+func TestReleasingOneDeletionDoesNotReleaseTheNextRun(t *testing.T) {
+	s := newSite(t, nil)
+	var code strings.Builder
+	for _, name := range []string{"a", "b", "c", "d", "e", "f"} {
+		fmt.Fprintf(&code, "resource \"unifi_firewall_group\" %q {\n  name = %q\n}\n", name, name)
+		s.has("unifi_firewall_group."+name, object{"id": name, "name": name})
+	}
+	s.put("main.tf", code.String())
+	for _, name := range []string{"a", "b", "c", "d", "e"} {
+		s.gone("unifi_firewall_group." + name)
+	}
+	opts := s.options()
+	opts.AllowDelete = []string{"unifi_firewall_group.a"}
+	run(t, opts)
+	delete(s.world.State, "unifi_firewall_group.a") // applied
+	rep := run(t, s.options())
+	if n := strings.Count(s.read("main.tf"), "resource"); n != 5 || rep.Exit(false) != 3 {
+		t.Errorf("%d groups are left, want 5: exit %d\n%s", n, rep.Exit(false), human(rep))
+	}
+
+	// The same from a checkout that never got the base file.
+	s.put("ubitofu.base.json", `{"version":1,"entries":[]}`)
+	opts = s.options()
+	opts.HoldDelete = []string{"unifi_firewall_group.b", "unifi_firewall_group.gone"}
+	run(t, opts)
+	if code := s.read("main.tf"); strings.Count(code, "resource") != 2 || !strings.Contains(code, `"b"`) {
+		t.Errorf("only b should be held:\n%s", code)
+	}
+	if base := s.read("ubitofu.base.json"); !strings.Contains(base, "unifi_firewall_group.b") || strings.Contains(base, "gone") {
+		t.Error(base)
+	}
+}
+
+func TestDeletionOfAnEditedObject(t *testing.T) {
+	s := newSite(t, map[string]string{"main.tf": groups})
+	s.has("unifi_firewall_group.lab", object{"id": "g1", "name": "lab", "members": []any{"10.0.0.9"}})
+	s.has("unifi_firewall_group.dmz", object{"id": "g2", "name": "dmz"})
+	s.gone("unifi_firewall_group.lab")
+	rep := run(t, s.options())
+	if rep.Exit(false) != 3 || s.read("main.tf") != groups || !strings.Contains(human(rep), "since the last apply (members)") {
+		t.Errorf("exit %d\n%s", rep.Exit(false), human(rep))
+	}
+	opts := s.options()
+	opts.AllowDelete = []string{"unifi_firewall_group.lab"}
+	if rep := run(t, opts); rep.Exit(false) != 0 || strings.Contains(s.read("main.tf"), "lab") {
+		t.Errorf("released: exit %d\n%s", rep.Exit(false), human(rep))
+	}
+}
+
 func TestDeletionLimitComesFromTheConfig(t *testing.T) {
 	s := newSite(t, map[string]string{"old.tf": gone})
 	s.has("unifi_firewall_group.old", object{"id": "g3", "name": "old"})
@@ -440,7 +490,7 @@ func TestUnreadableTypeAndRecovery(t *testing.T) {
 	}
 	base, code := s.read("ubitofu.base.json"), s.read("main.tf")
 
-	// Five groups are gone, which would trip the deletion limit for the WLAN too.
+	// Five groups and a WLAN are gone.
 	for _, name := range []string{"lab", "a", "b", "c", "d"} {
 		s.gone("unifi_firewall_group." + name)
 	}
@@ -454,8 +504,9 @@ func TestUnreadableTypeAndRecovery(t *testing.T) {
 	if s.read("main.tf") != code || s.read("old.tf") != old.String() {
 		t.Errorf("groups were edited:\n%s\n%s", s.read("main.tf"), s.read("old.tf"))
 	}
-	if wlan := s.read("wlan.tf"); !strings.Contains(wlan, `"house"`) || strings.Contains(wlan, "attic") {
-		t.Errorf("the WLANs were not captured:\n%s", wlan)
+	// Edits elsewhere are captured. A deletion waits until everything can be read.
+	if wlan := s.read("wlan.tf"); !strings.Contains(wlan, `"house"`) || !strings.Contains(wlan, "attic") {
+		t.Errorf("want the edit and not the deletion:\n%s", wlan)
 	}
 	var kept baseFile
 	if err := json.Unmarshal([]byte(s.read("ubitofu.base.json")), &kept); err != nil || !kept.has("unifi_firewall_group.dmz") {
@@ -472,7 +523,15 @@ func TestUnreadableTypeAndRecovery(t *testing.T) {
 	delete(s.api.fail, "rest/firewallgroup")
 	s.world.Live["unifi_firewall_group.lab"] = s.world.State["unifi_firewall_group.lab"]
 	s.api.records["rest/firewallgroup"] = append(s.api.records["rest/firewallgroup"], object{"_id": "g1", "name": "lab"})
-	rep = run(t, s.options())
+	if rep := run(t, s.options()); rep.Err != nil || rep.Exit(false) != 3 || s.read("old.tf") != old.String() {
+		t.Errorf("five deletions passed the limit: %v\n%s", rep.Err, human(rep))
+	}
+	opts := s.options()
+	opts.AllowDelete = []string{"unifi_wlan.attic"}
+	for _, name := range []string{"a", "b", "c", "d"} {
+		opts.AllowDelete = append(opts.AllowDelete, "unifi_firewall_group."+name)
+	}
+	rep = run(t, opts)
 	if rep.Err != nil || rep.Exit(false) != 0 || s.read("main.tf") != code || strings.Contains(s.read("old.tf"), "resource") {
 		t.Errorf("%v\n%s\n%s", rep.Err, human(rep), s.read("old.tf"))
 	}

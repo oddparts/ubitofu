@@ -459,6 +459,16 @@ func TestAReleasedDeletionStaysReleasedWhileProposed(t *testing.T) {
 	}
 }
 
+func TestAHeldDeletionStaysHeldWhileProposed(t *testing.T) {
+	l := newLab(t)
+	l.captures("two", `{"severity":"blocking","reason_code":"deletion_limit","address":"unifi_x.b","message":"Held."}`)
+	l.capture()
+	l.capture()
+	if args, _ := os.ReadFile(filepath.Join(l.ctl, "args")); !strings.Contains(string(args), "--hold-delete unifi_x.b") {
+		t.Errorf("the next run was not told: %s", args)
+	}
+}
+
 func TestAFailedMergeIsReported(t *testing.T) {
 	l := accepted(t)
 	l.mergeStatus = http.StatusMethodNotAllowed

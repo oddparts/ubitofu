@@ -122,11 +122,13 @@ func capture(ctx context.Context, o options) error {
 	return l.submit(ctx, f, head, rep, files, reasons, upkeep)
 }
 
-// releaseTrailer records on a proposal which deletions a person released.
-const releaseTrailer = "Allow-Delete: "
+// The trailers record on a proposal which deletions a person released and which
+// the limit still holds.
+const releaseTrailer, holdTrailer = "Allow-Delete: ", "Hold-Delete: "
 
-// releasedBefore keeps the releases of the open proposals: a later run would
-// otherwise refuse the same deletions and drop the proposal.
+// releasedBefore keeps the releases and holds of the open proposals: a later run
+// would otherwise refuse the same deletions and drop the proposal, or let the rest
+// of a batch pass once some of it is back.
 func (l *loop) releasedBefore(ctx context.Context, f forge) error {
 	for _, name := range []string{"auto", "review"} {
 		sha, err := l.repo.botBranch(ctx, l.branch(name))
@@ -147,8 +149,12 @@ func (l *loop) releasedBefore(ctx context.Context, f forge) error {
 			return err
 		}
 		for line := range strings.Lines(message) {
-			if address, ok := strings.CutPrefix(strings.TrimSpace(line), releaseTrailer); ok && !slices.Contains(l.allowDelete, address) {
+			line = strings.TrimSpace(line)
+			if address, ok := strings.CutPrefix(line, releaseTrailer); ok && !slices.Contains(l.allowDelete, address) {
 				l.allowDelete = append(l.allowDelete, address)
+			}
+			if address, ok := strings.CutPrefix(line, holdTrailer); ok {
+				l.holdDelete = append(l.holdDelete, address)
 			}
 		}
 	}
@@ -174,6 +180,9 @@ func (l loop) reconcile(ctx context.Context) (report, error) {
 	args := []string{"reconcile", "--config", l.config, "--format", "json", "--output", out}
 	for _, address := range l.allowDelete {
 		args = append(args, "--allow-delete", address)
+	}
+	for _, address := range l.holdDelete {
+		args = append(args, "--hold-delete", address)
 	}
 	cmd := exec.CommandContext(ctx, l.ubitofu, args...)
 	cmd.Stdout, cmd.Stderr = l.stdout, os.Stderr
@@ -315,6 +324,9 @@ func (l loop) submit(ctx context.Context, f forge, head string, rep report, file
 	for _, i := range rep.Outcome.Items {
 		if i.Reason == "controller_resource_deleted" && slices.Contains(l.allowDelete, i.Address) {
 			message += "\n" + releaseTrailer + i.Address
+		}
+		if i.Reason == "deletion_limit" {
+			message += "\n" + holdTrailer + i.Address
 		}
 	}
 	sha, err := l.repo.commit(ctx, files, message)

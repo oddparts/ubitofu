@@ -9,6 +9,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strings"
 
 	"oddparts.dev/ubitofu/internal/base"
 	"oddparts.dev/ubitofu/internal/tofu"
@@ -46,6 +47,7 @@ const (
 	Deleted           = "controller_resource_deleted"
 	DeletionUnproven  = "stale_controller_observation"
 	DeletionLimit     = "deletion_limit"
+	DeletionWaits     = "deletion_waits"
 	NewObject         = "live_resource_new"
 	Reordered         = "live_order_change" // found outside Decide
 )
@@ -90,6 +92,8 @@ type Input struct {
 	Unmanaged   []UnmanagedObject
 	Base        *base.File // only read; nil is empty
 	AllowDelete []string
+	// Unread is that UniFi failed to list a type the module manages.
+	Unread bool
 	// DeletionLimit is how many deletions the brake trips at; 0 is the default.
 	DeletionLimit int
 }
@@ -104,7 +108,7 @@ type Decision struct {
 	ImportID string // only for an unmanaged object
 	Path     string
 	Old, New value.Value // never set for a secret that changed
-	Message  string      // only for the deletion limit
+	Message  string      // for a deletion that is held back
 }
 
 // Record is a setting whose code equals UniFi once the run's edits are made, to
@@ -119,6 +123,7 @@ type Record struct {
 type Result struct {
 	Decisions []Decision
 	Records   []Record
+	Held      []string // for base.File.Held
 }
 
 // Decide decides every object on its own, so one never blocks another's edits;
@@ -136,14 +141,20 @@ func Decide(in Input) Result {
 	slices.SortFunc(objects, func(a, b Object) int { return cmp.Compare(a.Address, b.Address) })
 	rekeyed, rekeyedNew := idChanges(objects, in.Unmanaged)
 
-	var deleted []Object
-	managed := map[string]int{} // by type, those in both state and code
+	b := brake{managed: map[string]int{}, missing: map[string]int{}, unread: in.Unread}
 	for _, o := range objects {
 		inState := !o.Importing && o.Base.Kind() != value.KindNull
 		inCode := o.Desired.Kind() != value.KindNull
 		gone := o.Live.Kind() == value.KindNull
 		if inState && inCode {
-			managed[o.Type]++
+			b.managed[o.Type]++
+			if gone && rekeyed[o.Address] == "" {
+				b.missing[o.Type]++
+				b.unread = b.unread || o.Listing != NotListed
+				if in.held(o.Address) {
+					out.Held = append(out.Held, o.Address)
+				}
+			}
 		}
 		say := func(kind Kind, reason string) {
 			out.Decisions = append(out.Decisions, Decision{Kind: kind, Reason: reason, Address: o.Address, Type: o.Type})
@@ -171,14 +182,29 @@ func Decide(in Input) Result {
 		case gone && o.AskOnDelete:
 			say(Attention, Deleted)
 		case gone:
-			deleted = append(deleted, o)
+			if edited := (&merger{base: in.Base, o: o}).edited(place{ignored: o.Ignored[""]}, o.Base, o.Desired); len(edited) > 0 &&
+				!slices.Contains(in.AllowDelete, o.Address) {
+				say(Attention, DeleteConflict)
+				out.Decisions[len(out.Decisions)-1].Message = fmt.Sprintf(
+					"not deleted: it was deleted in UniFi, but the code changed since the last apply (%s). "+
+						"To delete it anyway, rerun with --allow-delete %s.", strings.Join(edited, ", "), o.Address)
+				continue
+			}
+			b.deleted = append(b.deleted, o)
 		case inState && newID(o.Base, o.Live):
 			say(Attention, IDChanged)
 		default:
 			merge(in.Base, o, &out)
 		}
 	}
-	out.Decisions = append(out.Decisions, brake(deleted, managed, in.AllowDelete, cmp.Or(in.DeletionLimit, defaultDeletionLimit))...)
+	for _, d := range b.decide(in) {
+		if d.Reason == DeletionLimit {
+			out.Held = append(out.Held, d.Address)
+		}
+		out.Decisions = append(out.Decisions, d)
+	}
+	slices.Sort(out.Held)
+	out.Held = slices.Compact(out.Held)
 
 	for _, u := range in.Unmanaged {
 		d := Decision{Kind: Adopt, Reason: NewObject, Type: u.Type, ImportID: u.ImportID}
@@ -196,26 +222,42 @@ func Decide(in Input) Result {
 	return out
 }
 
-// brake counts every deletion, allowed or not: otherwise allowing one of five
-// would release four that nobody named.
-func brake(deleted []Object, managed map[string]int, allowed []string, limit int) []Decision {
-	perType := map[string]int{}
-	for _, o := range deleted {
-		perType[o.Type]++
+// held reports a deletion an earlier run held back and nobody has released.
+func (in Input) held(address string) bool {
+	return slices.Contains(in.Base.Held, address) && !slices.Contains(in.AllowDelete, address)
+}
+
+// brake holds deletions back. missing counts every object that state and code
+// have and UniFi seems not to, whether or not it may be deleted: otherwise
+// allowing one of five would release four that nobody named.
+type brake struct {
+	deleted          []Object
+	missing, managed map[string]int // by type
+	unread           bool           // UniFi's lists do not show all that is missing
+}
+
+func (b brake) decide(in Input) []Decision {
+	limit, total := cmp.Or(in.DeletionLimit, defaultDeletionLimit), 0
+	for _, n := range b.missing {
+		total += n
 	}
 	var out []Decision
-	for _, o := range deleted {
+	for _, o := range b.deleted {
 		d := Decision{Kind: Delete, Reason: Deleted, Address: o.Address, Type: o.Type}
-		var why string
+		reason, why := DeletionLimit, ""
 		switch {
-		case slices.Contains(allowed, o.Address):
-		case len(deleted) >= limit:
-			why = fmt.Sprintf("%d objects were deleted in UniFi, which is at or over the limit of %d", len(deleted), limit)
-		case perType[o.Type] == managed[o.Type]:
-			why = fmt.Sprintf("every %s was deleted in UniFi (%d)", o.Type, perType[o.Type])
+		case slices.Contains(in.AllowDelete, o.Address):
+		case total >= limit:
+			why = fmt.Sprintf("%d objects were deleted in UniFi, which is at or over the limit of %d", total, limit)
+		case b.missing[o.Type] == b.managed[o.Type]:
+			why = fmt.Sprintf("every %s was deleted in UniFi (%d)", o.Type, b.missing[o.Type])
+		case in.held(o.Address):
+			why = "it is one of several deletions held back together, and nobody has released it"
+		case b.unread:
+			reason, why = DeletionWaits, "UniFi's lists are incomplete, so more objects may be gone. The next complete run settles it"
 		}
 		if why != "" {
-			d.Kind, d.Reason = Attention, DeletionLimit
+			d.Kind, d.Reason = Attention, reason
 			d.Message = fmt.Sprintf("not deleted: %s. If that is right, rerun with --allow-delete %s.", why, o.Address)
 		}
 		out = append(out, d)

@@ -130,6 +130,44 @@ func (m *merger) children(at place, state, desired, live value.Value) bool {
 	return true
 }
 
+// edited returns the settings whose code changed since it was last in step with
+// UniFi, for an object that UniFi no longer has.
+func (m *merger) edited(at place, state, desired value.Value) []string {
+	captured, _, pending := m.base.Pending(m.o.Address, at.path, desired, m.stored(state))
+	key := at.key(m.o.Keys)
+	switch {
+	case at.ignored:
+		return nil
+	case pending:
+		state = captured
+	case splits(key, state, desired):
+		states, ok := split(state, key)
+		codes, codesOK := split(desired, key)
+		if !ok || !codesOK {
+			break
+		}
+		var out []string
+		for _, name := range names(states, codes) {
+			next := at.child(name, key)
+			next.omitted = at.omitted || m.o.Omitted[next.path]
+			next.ignored = m.o.Ignored[next.path]
+			was, inState := states[name]
+			code, inCode := codes[name]
+			// A secret may be missing only because it was withheld.
+			if !inState && code.Kind() == value.KindSecret || !inCode && was.Kind() == value.KindSecret {
+				continue
+			}
+			out = append(out, m.edited(next, orNull(states, name), orNull(codes, name))...)
+		}
+		return out
+	}
+	// What the code leaves out is the provider's default, unless it was removed.
+	if at.omitted && desired.Kind() != value.KindNull || len(value.Diff(state, desired)) == 0 {
+		return nil
+	}
+	return []string{at.path}
+}
+
 func (m *merger) compare(at place, pending bool, state, desired, live value.Value) {
 	before := m.before(state, live)
 	switch {

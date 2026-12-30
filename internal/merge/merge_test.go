@@ -388,6 +388,104 @@ func TestDeletionLimit(t *testing.T) {
 	}
 }
 
+// The code changed an object that UniFi deleted: deleting it would lose the change.
+func TestDeletedInUniFiAndChangedInCode(t *testing.T) {
+	state := obj(m{"id": str("1"), "name": str("a"), "note": str("x"), "psk": secret("s"), "p": list(port(1, "a"))})
+	planned := func(change m) value.Value { // as a plan to create it again
+		out := state.Members()
+		out["id"] = unknown
+		for k, v := range change {
+			out[k] = v
+		}
+		return obj(out)
+	}
+	captured := &base.File{}
+	captured.Record(addr, "p[index=1].profile", str("a"), str("b"))
+	for _, tt := range []struct {
+		name string
+		code m
+		with func(*Object)
+		base *base.File
+		want string
+	}{
+		{name: "unchanged", want: "delete controller_resource_deleted"},
+		{name: "a value changed", code: m{"note": str("y")}, want: "attention delete_modify_conflict"},
+		{name: "a value removed", code: m{"note": null}, want: "attention delete_modify_conflict"},
+		{name: "a secret changed", code: m{"psk": secret("t")}, want: "attention delete_modify_conflict"},
+		{name: "a secret withheld", code: m{"psk": unknown}, want: "delete controller_resource_deleted"},
+		{name: "an element changed", code: m{"p": list(port(1, "b"))}, want: "attention delete_modify_conflict"},
+		{name: "a capture not applied", code: m{"p": list(port(1, "b"))}, base: captured, want: "delete controller_resource_deleted"},
+		{name: "a capture changed since", code: m{"p": list(port(1, "c"))}, base: captured, want: "attention delete_modify_conflict"},
+		{
+			name: "ignore_changes", code: m{"note": str("y")}, want: "delete controller_resource_deleted",
+			with: func(o *Object) { o.Ignored = map[string]bool{"note": true} },
+		},
+		{
+			name: "the provider's own default", code: m{"note": str("y")}, want: "delete controller_resource_deleted",
+			with: func(o *Object) { o.Omitted = map[string]bool{"note": true} },
+		},
+	} {
+		o := object(state, planned(tt.code), null)
+		o.Listing, o.Keys = NotListed, map[string]string{"p": "index"}
+		if tt.with != nil {
+			tt.with(&o)
+		}
+		other := object(name("b"), name("b"), name("b"))
+		other.Address = "unifi_network.b"
+		in := Input{Objects: []Object{o, other}, Base: tt.base}
+		check(t, tt.name, lines(Decide(in)), tt.want)
+		in.AllowDelete = []string{addr}
+		check(t, tt.name+", released", lines(Decide(in)), "delete controller_resource_deleted")
+	}
+}
+
+// Released one at a time, a batch must not fall under the limit.
+func TestABatchStaysHeldUntilEachIsReleased(t *testing.T) {
+	f := &base.File{}
+	objects := deletions(5, 1, "unifi_a")
+	next := func(allow ...string) (deleted []string) {
+		got := Decide(Input{Objects: objects, Base: f, AllowDelete: allow})
+		f.Held = got.Held
+		for _, d := range got.Decisions {
+			if d.Kind == Delete {
+				deleted = append(deleted, d.Address)
+				objects = slices.DeleteFunc(objects, func(o Object) bool { return o.Address == d.Address })
+			}
+		}
+		return deleted
+	}
+	check(t, "at the limit", next())
+	check(t, "one released", next("unifi_a.0"), "unifi_a.0")
+	check(t, "the next run", next())
+	objects[0].Listing = ListingIncomplete
+	check(t, "not confirmed for one run", next())
+	objects[0].Listing = NotListed
+	// One is back in UniFi, so no longer part of the batch.
+	objects[1].Live, objects[1].Listing = objects[1].Base, Listed
+	check(t, "one restored", next())
+	check(t, "held", f.Held, "unifi_a.1", "unifi_a.3", "unifi_a.4")
+	check(t, "all released", next("unifi_a.1", "unifi_a.3", "unifi_a.4"), "unifi_a.1", "unifi_a.3", "unifi_a.4")
+	check(t, "over", f.Held)
+	objects[0].Live, objects[0].Listing = null, NotListed
+	check(t, "deleted later, alone", next(), "unifi_a.2")
+}
+
+func TestIncompleteListsHoldDeletions(t *testing.T) {
+	const waits = "attention deletion_waits"
+	objects := deletions(1, 1, "unifi_a")
+	check(t, "a type unread", lines(Decide(Input{Objects: objects, Unread: true})), waits)
+	unproven := deletions(1, 1, "unifi_b")
+	unproven[0].Listing = ListingIncomplete
+	got := Decide(Input{Objects: append(objects, unproven...)})
+	check(t, "one not confirmed", lines(got), waits, "attention stale_controller_observation")
+	check(t, "held", got.Held)
+	// Three confirmed and two not are five.
+	unproven = deletions(2, 1, "unifi_b")
+	unproven[0].Listing, unproven[1].Listing = ListingIncomplete, ListingIncomplete
+	got = Decide(Input{Objects: append(deletions(3, 1, "unifi_a"), unproven...)})
+	check(t, "held as a batch", got.Held, "unifi_a.0", "unifi_a.1", "unifi_a.2")
+}
+
 func TestChangedID(t *testing.T) {
 	gone := func(address, key string) Object {
 		o := object(name("a"), name("a"), null)

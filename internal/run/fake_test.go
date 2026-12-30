@@ -327,6 +327,7 @@ func (w world) plan(generates bool) (object, error) {
 		if isLive && (inState || importing) {
 			before = live
 		}
+		unknown := object{}
 		if r != nil {
 			desired := object{}
 			for attr, s := range types[typ].Block.Attributes {
@@ -337,6 +338,9 @@ func (w world) plan(generates bool) (object, error) {
 					}
 				} else if s.Computed && before != nil {
 					v = live[attr]
+				} else if s.Computed {
+					unknown[attr] = true // the provider sets it when it creates the object
+					continue
 				}
 				desired[attr] = v
 			}
@@ -377,6 +381,7 @@ func (w world) plan(generates bool) (object, error) {
 			continue
 		}
 		change := row(before, after)
+		change["change"].(object)["after_unknown"] = unknown
 		if importing {
 			change["change"] = object{
 				"actions": []string{"update"}, "before": before, "after": after, "importing": object{"id": id},
