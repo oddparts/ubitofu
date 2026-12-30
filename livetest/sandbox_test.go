@@ -176,10 +176,15 @@ func (s *Sandbox) code() string {
 	return out.String()
 }
 
-// Network 11 adds this setting to a new site by itself, some time after start-up.
-const lateSetting = "- field unifi_setting ssl_inspection.identity_certificate_all_users: the provider does not map it\n"
+// Network 11 adds these settings to a new site by itself, some time after start-up:
+// openvpn was seen once, on 11.1.65.
+var lateSettings = strings.NewReplacer(
+	"- field unifi_setting openvpn.x_pregenerated_dh_key: the provider does not map it (looks like a secret)\n", "",
+	"- field unifi_setting ssl_inspection.identity_certificate_all_users: the provider does not map it\n", "",
+	"- section openvpn: the provider's unifi_setting lacks it\n", "",
+)
 
-// Unchanged fails unless the module is byte for byte what before holds, lateSetting aside.
+// Unchanged fails unless the module is byte for byte what before holds, lateSettings aside.
 func (s *Sandbox) Unchanged(before map[string]string) {
 	s.t.Helper()
 	after := s.Files()
@@ -189,7 +194,7 @@ func (s *Sandbox) Unchanged(before map[string]string) {
 		}
 	}
 	for name, was := range before {
-		if strings.ReplaceAll(after[name], lateSetting, "") != strings.ReplaceAll(was, lateSetting, "") {
+		if lateSettings.Replace(after[name]) != lateSettings.Replace(was) {
 			s.t.Errorf("%s changed:\n--- before\n%s\n--- after\n%s", name, scrub(was), scrub(after[name]))
 		}
 	}
