@@ -86,7 +86,9 @@ jobs:
           git -C "$src" fetch --quiet --depth 1 "$REPOSITORY" "$REF"
           git -C "$src" checkout --quiet FETCH_HEAD
           mkdir -p "$RUNNER_TEMP/bin"
-          (cd "$src" && CGO_ENABLED=0 go build -ldflags "-X main.version=$REF" -o "$RUNNER_TEMP/bin/" ./cmd/ubitofu ./cmd/ubitofu-capture)
+          # REF may be a branch; the version has to change when the program does.
+          commit=$(git -C "$src" rev-parse HEAD)
+          (cd "$src" && CGO_ENABLED=0 go build -ldflags "-X main.version=$commit" -o "$RUNNER_TEMP/bin/" ./cmd/ubitofu ./cmd/ubitofu-capture)
           if [ "$(id -u)" = 0 ]; then bash "$src/ci/install-tofu.sh"; else sudo bash "$src/ci/install-tofu.sh"; fi
           echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
       - name: Run ubitofu-capture
