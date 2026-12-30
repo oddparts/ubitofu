@@ -7,7 +7,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
 W=$(mktemp -d)
-trap 'docker rm -fv ubitofu-forge >/dev/null 2>&1 || true; docker compose -f "$root/trial/compose.yaml" down -v >/dev/null 2>&1 || true; rm -rf "$W"' EXIT
+# Names and ports of this run alone, so that two runs do not meet and the
+# clean-up removes only what this one made.
+run=$$-$RANDOM
+export COMPOSE_PROJECT_NAME=unifi-trial-$run UNIFI_PORT=$((20000 + RANDOM % 5000))
+forge_port=$((UNIFI_PORT + 5000)) forge=
+trap '[ -z "$forge" ] || docker rm -fv "$forge" >/dev/null 2>&1 || true; docker compose -f "$root/trial/compose.yaml" down -v >/dev/null 2>&1 || true; rm -rf "$W"' EXIT
 trap 'echo "failed at line $LINENO"' ERR
 say() { echo; echo "### $*"; }
 
@@ -23,13 +28,14 @@ export UNIFI_USERNAME=admin UNIFI_PASSWORD=unifi-containers-seeded
 export GIT_AUTHOR_NAME=person GIT_AUTHOR_EMAIL=person@example.test GIT_COMMITTER_NAME=person GIT_COMMITTER_EMAIL=person@example.test
 
 say "Forgejo"
-docker run -d --name ubitofu-forge -p 127.0.0.1:3000:3000 -e FORGEJO__security__INSTALL_LOCK=true \
-  -e FORGEJO__database__DB_TYPE=sqlite3 -e FORGEJO__server__ROOT_URL=http://127.0.0.1:3000/ \
-  codeberg.org/forgejo/forgejo:17.0.3-rootless >/dev/null
-F=http://127.0.0.1:3000/api/v1
+forge=$(docker create --name ubitofu-forge-$run -p 127.0.0.1:$forge_port:3000 -e FORGEJO__security__INSTALL_LOCK=true \
+  -e FORGEJO__database__DB_TYPE=sqlite3 -e FORGEJO__server__ROOT_URL=http://127.0.0.1:$forge_port/ \
+  codeberg.org/forgejo/forgejo:17.0.3-rootless)
+docker start "$forge" >/dev/null
+F=http://127.0.0.1:$forge_port/api/v1
 for _ in $(seq 60); do curl -fsS $F/version 2>/dev/null && break; sleep 2; done
-for u in owner bot; do docker exec ubitofu-forge forgejo admin user create --username $u --password "$(openssl rand -hex 12)" --email $u@example.test --must-change-password=false >/dev/null; done
-tok() { docker exec ubitofu-forge forgejo admin user generate-access-token --username $1 --token-name t --raw --scopes write:repository,write:user | tail -1; }
+for u in owner bot; do docker exec "$forge" forgejo admin user create --username $u --password "$(openssl rand -hex 12)" --email $u@example.test --must-change-password=false >/dev/null; done
+tok() { docker exec "$forge" forgejo admin user generate-access-token --username $1 --token-name t --raw --scopes write:repository,write:user | tail -1; }
 OWNER=$(tok owner); BOT=$(tok bot)
 fj() { local t=$1 me=$2 p=$3; shift 3; curl -fsS -H "Authorization: token $t" -H 'Content-Type: application/json' -X $me "$F$p" "$@"; }
 fj $OWNER POST /user/repos -d '{"name":"net","private":true}' | jq -r .full_name
@@ -37,17 +43,19 @@ fj $OWNER PUT /repos/owner/net/collaborators/bot -d '{"permission":"write"}'
 
 say "Controller and devices"
 cd "$root/trial"; docker compose up -d --wait 2>&1 | tail -2
-until docker compose logs devices | grep -q 'devices connected'; do sleep 5; done
-A=https://localhost:8443/api; J=$W/cookies
+connected() { docker compose logs devices | grep 'devices connected' >/dev/null; }
+for _ in $(seq 120); do connected && break; sleep 5; done
+connected || { docker compose ps -a; docker compose logs --tail 40 devices; echo "the devices never connected"; exit 1; }
+A=https://localhost:$UNIFI_PORT/api; J=$W/cookies
 curl -sk -c $J -H 'Content-Type: application/json' -d "{\"username\":\"admin\",\"password\":\"$UNIFI_PASSWORD\"}" -o /dev/null $A/login
 ui() { local me=$1 p=$2; shift 2; curl -fsSk -b $J -H 'Content-Type: application/json' -X $me "$A/s/default/$p" "$@"; }
 ui GET stat/device | jq -r '.data[]|[.model,.name,._id]|@tsv'
 
 say "Baseline in the repository"
-cd "$W"; ubitofu init --dir net --url https://localhost:8443 --username admin --insecure; cd net
+cd "$W"; ubitofu init --dir net --url https://localhost:$UNIFI_PORT --username admin --insecure; cd net
 tofu init -no-color >/dev/null; ubitofu generate | tail -5; tofu apply -auto-approve -no-color | tail -2
 git init -q -b main; git add .; git status --short; git commit -qm 'capture the network'
-git remote add origin http://127.0.0.1:3000/owner/net.git
+git remote add origin http://127.0.0.1:$forge_port/owner/net.git
 person() { git -c "http.extraheader=AUTHORIZATION: basic $(printf 'owner:%s' $OWNER | base64 -w0)" "$@"; }
 person push -q origin main
 sync() { git reset -q --hard; git clean -fdq; person fetch -q --prune origin; git reset -q --hard origin/main; }

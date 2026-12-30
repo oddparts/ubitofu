@@ -5,7 +5,7 @@ services:
   controller:
     image: ghcr.io/oddparts/unifi-network:${UNIFI_NETWORK_VERSION}-seeded
     ports:
-      - "127.0.0.1:8443:8443"
+      - "127.0.0.1:${UNIFI_PORT:-8443}:8443"
   devices:
     image: ghcr.io/oddparts/unifi-emu:${UNIFI_EMU_VERSION}
     depends_on:

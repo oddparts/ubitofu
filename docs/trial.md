@@ -18,7 +18,8 @@ In the clone:
 ```sh
 cd trial
 docker compose up -d --wait
-until docker compose logs devices | grep -q 'devices connected'; do sleep 5; done
+for _ in $(seq 120); do docker compose logs devices | grep -q 'devices connected' && break; sleep 5; done
+docker compose logs devices | grep 'devices connected' || { docker compose logs --tail 40 devices; false; }
 ```
 
 This takes about two minutes after the download. You now have a gateway, a
