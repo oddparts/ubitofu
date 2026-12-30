@@ -14,6 +14,8 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+
+	runner "oddparts.dev/ubitofu/internal/tofu"
 )
 
 // change is what an apply would do to one resource.
@@ -48,21 +50,14 @@ func plan(ctx context.Context, dir string) (map[string]change, error) {
 	return changes(out)
 }
 
-// tofu returns a command's output. Its errors keep only tofu's summaries: the
-// rest of a diagnostic may quote values.
+// tofu returns a command's output. Its errors say no more than ubitofu's own do.
 func tofu(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "tofu", args...)
 	cmd.Dir = dir
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	if err := cmd.Run(); err != nil {
-		summaries := ""
-		for line := range strings.Lines(errOut.String()) {
-			if _, s, ok := strings.Cut(line, "Error: "); ok {
-				summaries += "; " + strings.TrimSpace(s)
-			}
-		}
-		return nil, fmt.Errorf("tofu %s: %w%s", args[0], err, summaries)
+		return nil, fmt.Errorf("tofu %s: %w%s", args[0], err, runner.Diagnostics(errOut.String(), os.Environ()))
 	}
 	return out.Bytes(), nil
 }

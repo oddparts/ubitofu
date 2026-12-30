@@ -47,7 +47,8 @@ type fakePull struct {
 const fakeTofu = `#!/bin/sh
 case "$1" in
 init) ;;
-plan) [ -f "$CTL/plan-fails" ] && [ -f "$CTL/captured" ] && { echo "Error: No value for required variable" >&2; exit 1; }
+plan) [ -f "$CTL/plan-fails-at-once" ] || { [ -f "$CTL/plan-fails" ] && [ -f "$CTL/captured" ]; } &&
+	{ echo "Error: ${TF_VAR_wlan_psk:-a value} was refused by https://admin:hunter2@unifi.example.test" >&2; exit 1; }
 	for a; do case "$a" in -out=*) if [ -f "$CTL/captured" ]; then cp "$CTL/after.json" "${a#-out=}"; else cp "$CTL/before.json" "${a#-out=}"; fi;; esac; done ;;
 show) cat "$3" ;;
 esac
@@ -391,6 +392,20 @@ func TestWhatNeedsAPerson(t *testing.T) {
 				t.Error("a planned value was shown")
 			}
 		})
+	}
+}
+
+// Either plan can fail with a provider's error that quotes a value.
+func TestAFailedPlanShowsNoSecret(t *testing.T) {
+	t.Setenv("TF_VAR_wlan_psk", "hunter2-psk")
+	for _, when := range []string{"plan-fails", "plan-fails-at-once"} {
+		l := accepted(t)
+		l.set(when, "")
+		err := l.run("capture", "--automerge")
+		text := fmt.Sprint(err, l.out.String())
+		if !strings.Contains(text, "[redacted] was refused") || strings.Contains(text, "hunter2") {
+			t.Errorf("%s: %s", when, text)
+		}
 	}
 }
 

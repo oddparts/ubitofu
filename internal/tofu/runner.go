@@ -237,6 +237,16 @@ func summaries(diags []diagnostic) string {
 // diagnostics reduces stderr to the error summaries. A diagnostic's body may
 // quote configuration or controller values, so it is dropped.
 func (r *Runner) diagnostics(stderr string) string {
+	env := r.Env
+	if env == nil {
+		env = os.Environ()
+	}
+	return Diagnostics(stderr, env, r.secrets...)
+}
+
+// Diagnostics is what may be shown of tofu's stderr: its error summaries without
+// more, the secrets in env or the credentials in a URL.
+func Diagnostics(stderr string, env []string, more ...string) string {
 	var summaries []string
 	last := ""
 	for line := range strings.SplitSeq(stderr, "\n") {
@@ -252,7 +262,7 @@ func (r *Runner) diagnostics(stderr string) string {
 	if len(summaries) == 0 && last != "" {
 		summaries = []string{last}
 	}
-	secrets := r.knownSecrets()
+	secrets := knownSecrets(env, more)
 	var out strings.Builder
 	for _, line := range summaries[:min(len(summaries), 3)] {
 		for _, secret := range secrets {
@@ -269,12 +279,8 @@ func (r *Runner) diagnostics(stderr string) string {
 
 // knownSecrets lists what to cut from a message, longest first. A secret of
 // several lines is cut line by line. Very short values would cut ordinary text.
-func (r *Runner) knownSecrets() []string {
-	values := slices.Clone(r.secrets)
-	env := r.Env
-	if env == nil {
-		env = os.Environ()
-	}
+func knownSecrets(env, more []string) []string {
+	values := slices.Clone(more)
 	for _, entry := range env {
 		if name, value, _ := strings.Cut(entry, "="); secretName.MatchString(name) {
 			values = append(values, value)
