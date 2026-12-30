@@ -413,28 +413,26 @@ func TestAFailedPlanShowsNoSecret(t *testing.T) {
 	}
 }
 
-// A name with the time of the plan in it is new in each plan, and must neither
-// hold every capture nor hide what one changed.
+// A setting with a time in it proposes something else in each plan, so a person
+// decides: nothing tells it from a value that the capture changed.
 func TestATimeInAPlannedValue(t *testing.T) {
-	planning := func(name string) string {
-		return `{"format_version":"1.2","resource_changes":[{"address":"unifi_x.z",` +
-			`"change":{"actions":["update"],"before":{"name":"net-1"},"after":{"name":"` + name + `"}}}]}`
+	planning := func(after, unknown string) string {
+		return `{"format_version":"1.2","resource_changes":[{"address":"unifi_x.z","change":{"actions":["update"],` +
+			`"before":{"name":"net-1"},"after":` + after + `,"after_unknown":` + unknown + `}}]}`
 	}
-	const timed = `"net-${plantimestamp()}"`
+	const unknown = `{"name":true}`
 	for name, c := range map[string]struct {
 		code, before, after string
 		merged              bool
 	}{
-		"another second":  {timed, "net-20260731", "net-20260801", true},
-		"the same second": {timed, "net-20260731", "net-20260731", true},
-		"another name":    {timed, "net-20260731", "lan-20260801", false},
-		"no time in it":   {`"net-${var.n}"`, "net-20", "net-30", false},
-		"another object":  {`"net-${plantimestamp()}-${unifi_x.a.vlan}"`, "net-20260731-20", "net-20260731-30", false},
+		"plantimestamp":    {"plantimestamp()", planning(`{"name":"20260731"}`, "{}"), planning(`{"name":"20260801"}`, "{}"), false},
+		"timestamp":        {"timestamp()", planning("{}", unknown), planning("{}", unknown), false},
+		"another's new id": {"unifi_x.a.id", planning("{}", unknown), planning("{}", unknown), true},
 	} {
 		l := accepted(t)
 		l.set("edit.sh", "echo '# captured' >>main.tf\necho 'resource \"unifi_x\" \"z\" {\n  name = "+c.code+"\n}' >>main.tf")
-		l.set("before.json", planning(c.before))
-		l.set("after.json", planning(c.after))
+		l.set("before.json", c.before)
+		l.set("after.json", c.after)
 		l.capture("--automerge")
 		if p := l.last(); p.Merged != c.merged {
 			t.Errorf("%s: merged %t\n%s", name, p.Merged, p.Body)

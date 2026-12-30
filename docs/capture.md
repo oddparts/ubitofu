@@ -113,8 +113,15 @@ tofu apply tfplan
 ```
 
 This refuses when an object the plan changes is no longer as the plan found it,
-or when a new plan of the same commit would write something else. A name with
-`plantimestamp()` in it may differ by its digits. An edit in UniFi to the same
+when a new plan would write something else, or when the plan was made from other
+configuration files than the ones checked out. It reads those from the plan
+file, so it refuses an encrypted one.
+
+A setting with `plantimestamp()` or `timestamp()` in it is another value in each
+plan. The check refuses to apply a saved plan that writes one, and a capture made
+while a plan would write one goes to review. Do not use them on UniFi objects.
+
+An edit in UniFi to the same
 setting in the seconds between this check and the write can still be lost, because
 UniFi has no conditional write that we know of. A refusal here counts as a failed
 apply, so the capture that follows waits for you.

@@ -4,7 +4,14 @@
 package run
 
 import (
+	"archive/zip"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -47,7 +54,7 @@ func outdated(m *module.Module, schema tofu.Schema, saved, now tofu.Plan) []merg
 			paths = value.Diff(c.Live, fresh.Live)
 		}
 		if same {
-			paths = append(paths, rewritten(m, saved, now, c, fresh)...)
+			planned(nil, c.Desired, fresh.Desired, m.ReadsClock(), func(at cty.Path) { paths = append(paths, at.Copy()) })
 		}
 		for _, path := range paths {
 			at, steps := "", []edit.Step(nil)
@@ -74,75 +81,84 @@ func change(p tofu.Plan, address string) tofu.Change {
 	return tofu.Change{Address: address, Base: value.Null(), Desired: value.Null(), Live: value.Null()}
 }
 
-// rewritten returns where two plans would write different values. A name with
-// the time of the plan in it differs in every plan, so it may differ by that.
-func rewritten(m *module.Module, saved, now tofu.Plan, was, is tofu.Change) []cty.Path {
-	same := func(a, b value.Value) (yes bool) {
-		yes = true
-		planned(nil, a, b, func(cty.Path, value.Value, value.Value) { yes = false })
-		return yes
-	}
-	onlyTime := func(setting string, a, b value.Value) bool {
-		x, xOK := a.Cty()
-		y, yOK := b.Cty()
-		if !xOK || !yOK || x.Type() != cty.String || y.Type() != cty.String || !module.SameButTime(x.AsString(), y.AsString()) {
-			return false
-		}
-		reads, timed := m.Timed(was.Address, setting)
-		return timed && !slices.ContainsFunc(reads, func(name string) bool {
-			a, inSaved := source(saved, name)
-			b, inNow := source(now, name)
-			return !inSaved || !inNow || !same(a, b)
-		})
-	}
-	var out []cty.Path
-	planned(nil, was.Desired, is.Desired, func(at cty.Path, a, b value.Value) {
-		if len(at) > 0 {
-			if setting, ok := at[0].(cty.GetAttrStep); ok && onlyTime(setting.Name, a, b) {
-				return
-			}
-		}
-		out = append(out, at.Copy())
-	})
-	return out
-}
-
-// source is what a plan says of a variable, data source or resource. One with
-// count or for_each is not found.
-func source(p tofu.Plan, name string) (value.Value, bool) {
-	if v, ok := strings.CutPrefix(name, "var."); ok {
-		out, ok := p.Variables[v]
-		return out, ok
-	}
-	if strings.HasPrefix(name, "data.") {
-		out, ok := p.Data[name]
-		return out, ok
-	}
-	i := slices.IndexFunc(p.Changes, func(c tofu.Change) bool { return c.Address == name })
-	if i < 0 {
-		return value.Value{}, false
-	}
-	return p.Changes[i].Desired, true
-}
-
 // planned visits where two planned values differ. Unlike value.Diff it takes a
-// value that is known in only one of them for a difference.
-func planned(at cty.Path, a, b value.Value, visit func(at cty.Path, a, b value.Value)) {
+// value that is known in only one of them for a difference, and with clock also
+// one that neither knows, which can be the time.
+func planned(at cty.Path, a, b value.Value, clock bool, visit func(at cty.Path)) {
 	switch {
-	case a.Kind() == value.KindUnknown && b.Kind() == value.KindUnknown || value.Equal(a, b):
+	case !clock && a.Kind() == value.KindUnknown && b.Kind() == value.KindUnknown || value.Equal(a, b):
 	case a.Kind() == value.KindObject && b.Kind() == value.KindObject:
 		x, y := a.Members(), b.Members()
 		names := slices.AppendSeq(slices.Collect(maps.Keys(x)), maps.Keys(y))
 		slices.Sort(names)
 		for _, name := range slices.Compact(names) {
-			planned(append(at, cty.GetAttrStep{Name: name}), x[name], y[name], visit)
+			planned(append(at, cty.GetAttrStep{Name: name}), x[name], y[name], clock, visit)
 		}
 	case a.Kind() == value.KindList && b.Kind() == value.KindList && len(a.Elements()) == len(b.Elements()):
 		other := b.Elements()
 		for i, element := range a.Elements() {
-			planned(append(at, cty.IndexStep{Key: cty.NumberIntVal(int64(i))}), element, other[i], visit)
+			planned(append(at, cty.IndexStep{Key: cty.NumberIntVal(int64(i))}), element, other[i], clock, visit)
 		}
 	default:
-		visit(at, a, b)
+		visit(at)
 	}
+}
+
+// sameCode refuses a plan file made from other configuration files than the ones
+// in dir. A plan file is a zip archive that holds a copy of them.
+func sameCode(file, dir string) error {
+	archive, err := zip.OpenReader(file)
+	if err != nil {
+		return fmt.Errorf("the saved plan does not say which code it was made from: %w", err)
+	}
+	defer func() { _ = archive.Close() }()
+	planned := map[string][]byte{}
+	for _, f := range archive.File {
+		name, ok := strings.CutPrefix(f.Name, "tfconfig/")
+		if !ok {
+			continue
+		}
+		r, err := f.Open()
+		if err != nil {
+			return fmt.Errorf("read the saved plan: %w", err)
+		}
+		planned[name], err = io.ReadAll(r)
+		if err = errors.Join(err, r.Close()); err != nil {
+			return fmt.Errorf("read the saved plan: %w", err)
+		}
+	}
+	var modules []struct{ Key, Dir string }
+	if json.Unmarshal(planned["modules.json"], &modules) != nil || len(modules) == 0 {
+		return errors.New("the saved plan does not say which code it was made from")
+	}
+	delete(planned, "modules.json")
+	now := map[string][]byte{}
+	for _, module := range modules {
+		files, err := moduleFiles(dir, module.Dir)
+		if err != nil {
+			return err
+		}
+		for name, source := range files {
+			now["m-"+module.Key+"/"+name] = source
+		}
+	}
+	if !maps.EqualFunc(planned, now, bytes.Equal) {
+		return errors.New("the saved plan was made from other code than this; make a new plan")
+	}
+	return nil
+}
+
+func moduleFiles(root, dir string) (map[string][]byte, error) {
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(root, dir)
+	}
+	m, err := module.Load(dir)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]byte{}
+	for _, f := range m.Files {
+		out[f.Name] = f.Source
+	}
+	return out, nil
 }

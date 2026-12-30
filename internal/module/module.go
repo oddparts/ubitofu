@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -48,6 +49,33 @@ type Resource struct {
 	Range     hcl.Range
 	Block     *hclsyntax.Block // nil for JSON
 	Overrides []*File          // override files that also declare it
+}
+
+// Bodies are every block that declares r, or nil if one is JSON.
+func (r *Resource) Bodies() []*hclsyntax.Body {
+	if r == nil || r.Block == nil {
+		return nil
+	}
+	out := []*hclsyntax.Body{r.Block.Body}
+	for _, f := range r.Overrides {
+		if f.Body == nil {
+			return nil
+		}
+		for _, b := range f.Body.Blocks {
+			if b.Type == "resource" && len(b.Labels) == 2 && b.Labels[0]+"."+b.Labels[1] == r.Address {
+				out = append(out, b.Body)
+			}
+		}
+	}
+	return out
+}
+
+var timestamp = regexp.MustCompile(`\btimestamp\s*\(`)
+
+// ReadsClock reports whether the code calls timestamp(). No plan knows its value,
+// so two plans that write another time look alike.
+func (m *Module) ReadsClock() bool {
+	return slices.ContainsFunc(m.Files, func(f *File) bool { return timestamp.Match(f.Source) })
 }
 
 // Import is one import block.

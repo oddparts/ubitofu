@@ -4,6 +4,8 @@
 package run
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -114,11 +116,15 @@ func fakeTofu(path string, args []string) int {
 	case "plan":
 		return w.planTo(path, args)
 	case "show":
-		data, err := os.ReadFile(args[len(args)-1])
+		file, err := zip.OpenReader(args[len(args)-1])
 		if err != nil {
 			return 9
 		}
-		_, _ = os.Stdout.Write(data)
+		plan, err := file.Open("tfplan")
+		if err != nil {
+			return 9
+		}
+		_, _ = io.Copy(os.Stdout, plan)
 	}
 	return 0
 }
@@ -151,7 +157,7 @@ func (w world) planTo(path string, args []string) int {
 		fmt.Fprintln(os.Stderr, "Error:", err)
 		return 1
 	}
-	data, err := json.Marshal(plan)
+	data, err := planFile(plan)
 	if err == nil {
 		err = os.WriteFile(strings.TrimPrefix(args[len(args)-1], "-out="), data, 0o600)
 	}
@@ -159,6 +165,35 @@ func (w world) planTo(path string, args []string) int {
 		return 9
 	}
 	return 0
+}
+
+// planFile is laid out as OpenTofu does, but with the plan as JSON.
+func planFile(plan object) ([]byte, error) {
+	m, err := module.Load(".")
+	if err != nil {
+		return nil, err
+	}
+	data, err := json.Marshal(plan)
+	if err != nil {
+		return nil, err
+	}
+	entries := map[string][]byte{"tfplan": data, "tfconfig/modules.json": []byte(`[{"Key":"","Dir":"."}]`)}
+	for _, f := range m.Files {
+		entries["tfconfig/m-/"+f.Name] = f.Source
+	}
+	var out bytes.Buffer
+	archive := zip.NewWriter(&out)
+	for name, source := range entries {
+		w, err := archive.Create(name)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := w.Write(source); err != nil {
+			return nil, err
+		}
+	}
+	err = archive.Close()
+	return out.Bytes(), err
 }
 
 // plan is what a refreshed plan of the module in this directory would show.

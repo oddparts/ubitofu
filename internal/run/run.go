@@ -174,6 +174,9 @@ func reconcile(ctx context.Context, opts Options, rep *report.Report) error {
 		if err != nil {
 			return err
 		}
+		if err := sameCode(file, dir); err != nil {
+			return err
+		}
 		saved, err := runner.Saved(ctx, schema, file)
 		if err != nil {
 			return err

@@ -16,7 +16,6 @@ import (
 	"slices"
 	"strings"
 
-	"oddparts.dev/ubitofu/internal/module"
 	runner "oddparts.dev/ubitofu/internal/tofu"
 )
 
@@ -29,26 +28,23 @@ type change struct {
 	after, unknown map[string]any
 }
 
-// proposes reports whether two plans give attr the same value, or with timed
-// values that differ only by when each plan was made.
-func (c change) proposes(other change, attr string, timed bool) bool {
-	a, b := c.after[attr], other.after[attr]
-	return reflect.DeepEqual(c.unknown[attr], other.unknown[attr]) && (reflect.DeepEqual(a, b) || timed && sameButTime(a, b))
+// proposes reports whether two plans give attr the same value. With clock, one
+// that is not known yet can be the time, and so is never the same.
+func (c change) proposes(other change, attr string, clock bool) bool {
+	unknown := c.unknown[attr]
+	return reflect.DeepEqual(c.after[attr], other.after[attr]) && reflect.DeepEqual(unknown, other.unknown[attr]) &&
+		(!clock || !hasUnknown(unknown))
 }
 
-func sameButTime(a, b any) bool {
-	switch a := a.(type) {
-	case string:
-		b, ok := b.(string)
-		return ok && module.SameButTime(a, b)
+// hasUnknown reports whether anything is true in a value shaped like after_unknown.
+func hasUnknown(mask any) bool {
+	switch mask := mask.(type) {
 	case []any:
-		b, ok := b.([]any)
-		return ok && slices.EqualFunc(a, b, sameButTime)
+		return slices.ContainsFunc(mask, hasUnknown)
 	case map[string]any:
-		b, ok := b.(map[string]any)
-		return ok && maps.EqualFunc(a, b, sameButTime)
+		return slices.ContainsFunc(slices.Collect(maps.Values(mask)), hasUnknown)
 	}
-	return reflect.DeepEqual(a, b)
+	return mask == true
 }
 
 // plan returns every resource the next apply would change. The plan file holds
@@ -126,14 +122,9 @@ func changes(show []byte) (map[string]change, error) {
 }
 
 // unsettled says why a capture did more than record: after it, a plan may only
-// propose what it proposed before, and nothing about a captured setting. The code
-// of m says which settings hold the time of the plan, and so are never the same.
-func unsettled(m *module.Module, before, after map[string]change, captured map[string][]string) []string {
-	timed := func(address, attr string) bool {
-		reads, ok := m.Timed(address, attr)
-		// What another object gives may have changed with the capture.
-		return ok && !slices.ContainsFunc(reads, func(name string) bool { return !strings.HasPrefix(name, "var.") })
-	}
+// propose what it proposed before, and nothing about a captured setting. clock says
+// that the code calls timestamp().
+func unsettled(clock bool, before, after map[string]change, captured map[string][]string) []string {
 	var out []string
 	for address, a := range after {
 		b, was := before[address]
@@ -152,7 +143,7 @@ func unsettled(m *module.Module, before, after map[string]change, captured map[s
 				out = append(out, fmt.Sprintf("%s: the plan still changes the captured setting %s", address, attr))
 			case !slices.Contains(b.attrs, attr):
 				out = append(out, fmt.Sprintf("%s: the plan would now change %s", address, attr))
-			case !a.proposes(b, attr, timed(address, attr)):
+			case !a.proposes(b, attr, clock):
 				out = append(out, fmt.Sprintf("%s: the plan would now give %s another value", address, attr))
 			}
 		}

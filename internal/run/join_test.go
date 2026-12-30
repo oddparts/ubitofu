@@ -4,6 +4,8 @@
 package run
 
 import (
+	"archive/zip"
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,6 +22,17 @@ import (
 	"oddparts.dev/ubitofu/internal/tofu"
 	"oddparts.dev/ubitofu/internal/value"
 )
+
+func put(t *testing.T, dir, name, text string) {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestListing(t *testing.T) {
 	inv := controller.Inventory{
@@ -104,6 +117,65 @@ func TestASavedPlanMustActAsAFreshOne(t *testing.T) {
 	}
 }
 
+// A value that only the apply gives can be the time, which is another one in each plan.
+func TestATimeInASavedPlan(t *testing.T) {
+	plan := tofu.Plan{Changes: []tofu.Change{{
+		Address: "random_pet.a", Type: "random_pet", Live: value.Null(), Applies: true,
+		Desired: value.Object(map[string]value.Value{"prefix": value.Unknown()}),
+	}}}
+	for call, want := range map[string]int{"timestamp()": 1, "uuid()": 0} {
+		dir := t.TempDir()
+		put(t, dir, "main.tf", "resource \"random_pet\" \"a\" {\n  prefix = "+call+"\n}\n")
+		m, err := module.Load(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := outdated(m, nil, plan, plan); len(got) != want {
+			t.Errorf("%s: %+v", call, got)
+		}
+	}
+}
+
+func TestASavedPlanIsOfThisCode(t *testing.T) {
+	const modules = `[{"Key":"","Dir":"."},{"Key":"a.b","Dir":"child"}]`
+	for name, tt := range map[string]struct {
+		snapshot map[string]string
+		want     string
+	}{
+		"the same":      {map[string]string{"modules.json": modules, "m-/main.tf": "a = 1\n", "m-a.b/x.tf": "b = 1\n"}, ""},
+		"another child": {map[string]string{"modules.json": modules, "m-/main.tf": "a = 1\n", "m-a.b/x.tf": "b = 2\n"}, "other code"},
+		"a file less":   {map[string]string{"modules.json": modules, "m-a.b/x.tf": "b = 1\n"}, "other code"},
+		"a file more":   {map[string]string{"modules.json": modules, "m-/main.tf": "a = 1\n", "m-/y.tf": "", "m-a.b/x.tf": "b = 1\n"}, "other code"},
+		"no copy":       {nil, "does not say"},
+	} {
+		dir := t.TempDir()
+		put(t, dir, "main.tf", "a = 1\n")
+		put(t, dir, "child/x.tf", "b = 1\n")
+		var plan bytes.Buffer
+		archive := zip.NewWriter(&plan)
+		for file, source := range tt.snapshot {
+			w, err := archive.Create("tfconfig/" + file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _ = w.Write([]byte(source))
+		}
+		if err := archive.Close(); err != nil {
+			t.Fatal(err)
+		}
+		put(t, dir, "saved", plan.String())
+		err := sameCode(filepath.Join(dir, "saved"), dir)
+		if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	dir := t.TempDir()
+	put(t, dir, "saved", "encrypted")
+	if err := sameCode(filepath.Join(dir, "saved"), dir); err == nil {
+		t.Error("a plan file that cannot be read passed")
+	}
+}
+
 // UniFi keeps a record of every client it has seen, also without a fixed IP.
 func TestACreateOfAClientUniFiKnows(t *testing.T) {
 	inv := controller.Inventory{Records: []controller.Record{{Endpoint: "rest/user", ImportID: "00:00:5e:00:53:01"}}}
@@ -178,9 +250,7 @@ func TestListElementWithAComputedMember(t *testing.T) {
 	const address = "unifi_x.a"
 	dir := t.TempDir()
 	code := "resource \"unifi_x\" \"a\" {\n  probes = [\n    {\n      target = \"t1\"\n    },\n  ]\n}\n"
-	if err := os.WriteFile(filepath.Join(dir, "main.tf"), []byte(code), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	put(t, dir, "main.tf", code)
 	m, err := module.Load(dir)
 	if err != nil {
 		t.Fatal(err)

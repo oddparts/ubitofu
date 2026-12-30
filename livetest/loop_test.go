@@ -522,10 +522,14 @@ func TestUpgradeThatBlanksSettings(t *testing.T) {
 }
 
 // Rule 2, a capture records and never acts: a setting that plans a diff on every
-// run is left alone, and holds up nothing else.
+// run is left alone. Nothing tells its new value from one the capture made, so a
+// person merges.
 func TestSettingThatAlwaysPlansADiff(t *testing.T) {
 	g := newGroups(t, 2)
 	l := newLoop(g.s)
+	g.rename(t, 1, "first-edit")
+	l.accept()
+	g.s.Apply()
 	const expression = `"g-${formatdate("YYYYMMDDhhmmss", plantimestamp())}"`
 	g.s.codeEdit(`"group-1"`, expression)
 	g.s.Apply()
@@ -534,14 +538,14 @@ func TestSettingThatAlwaysPlansADiff(t *testing.T) {
 		t.Fatal("the plan is empty, so this proves nothing")
 	}
 	l.publish("name by date")
-	g.rename(t, 1, "first-edit")
-	l.accept()
 	ui, _ := g.ui.get(t, firewallGroups.collection, g.ids[0])["name"].(string)
 	g.ui.edit(t, firewallGroups.collection, g.ids[0], object{"group_members": []string{"10.0.1.1", "10.0.1.99"}})
-	if p := l.propose(); !p.merged {
-		t.Errorf("the other setting of the same object did not merge:\n%s", p.body)
+	p := l.propose()
+	if p.merged || p.head != "ubitofu/review" || !strings.Contains(p.body, "another value") {
+		t.Errorf("want the capture held for the date: %+v", p)
 	}
-	l.sync()
+	l.git(g.s.Dir, "fetch", "--quiet", "origin", p.head)
+	l.git(g.s.Dir, "reset", "--quiet", "--hard", "FETCH_HEAD")
 	g.s.Holds(g.at[0], regexp.QuoteMeta(expression), `10\.0\.1\.99`)
 	if got := g.name(t, 0); got != ui {
 		t.Errorf("a capture changed UniFi's name from %q to %q", ui, got)

@@ -283,18 +283,18 @@ func TestASavedPlanIsCheckedAgainstUniFi(t *testing.T) {
 			s.ui("unifi_wlan.home", "hide_ssid", true)
 			s.world.State["unifi_wlan.home"] = s.world.Live["unifi_wlan.home"]
 		}, "hide_ssid"},
-		"different code": {func(s *site) { s.put("main.tf", strings.Replace(s.read("main.tf"), `= "new"`, `= "third"`, 1)) }, "name: UniFi or the code"},
-		"reverted code":  {func(s *site) { s.put("main.tf", strings.Replace(s.read("main.tf"), `= "new"`, `= "old"`, 1)) }, "unifi_wlan.home"},
+		"different code": {func(s *site) { s.put("main.tf", strings.Replace(s.read("main.tf"), `= "new"`, `= "third"`, 1)) }, "other code"},
+		"reverted code":  {func(s *site) { s.put("main.tf", strings.Replace(s.read("main.tf"), `= "new"`, `= "old"`, 1)) }, "other code"},
 		"an obsolete delete": {func(s *site) {
 			s.put("back.tf", "resource \"unifi_network\" \"back\" {\n  name = \"back\"\n}\n")
-		}, "unifi_network.back"},
-		"a value no longer known": {func(s *site) { s.put("main.tf", strings.Replace(s.read("main.tf"), "var.key", "null", 1)) }, "passphrase"},
-		"another date":            {func(s *site) { s.world.Now = "20260801" }, ""},
-		"a date and another object's number": {func(s *site) {
-			s.world.Now = "20260801"
-			s.world.Data["data.unifi_network.lan"]["vlan"] = 30
-		}, "unifi_network.dated"},
-		"a name with a date":  {func(s *site) { s.put("dated.tf", strings.Replace(s.read("dated.tf"), "net-", "lan-", 1)) }, "unifi_network.dated"},
+		}, "other code"},
+		"a value no longer known": {func(s *site) { s.put("main.tf", strings.Replace(s.read("main.tf"), "var.key", "null", 1)) }, "other code"},
+		"another value of a variable": {func(s *site) {
+			key := s.world.Variables["key"]
+			key.Value = "other-secret"
+			s.world.Variables["key"] = key
+		}, "passphrase"},
+		"another time":        {func(s *site) { s.world.Now = "20260801" }, "unifi_network.dated"},
 		"a statistic":         {func(s *site) { s.ui("unifi_device.sw", "uptime", 99) }, ""},
 		"an unchanged object": {func(s *site) { s.ui("unifi_firewall_group.dmz", "note", "x") }, ""},
 	} {
@@ -311,8 +311,7 @@ func TestASavedPlanIsCheckedAgainstUniFi(t *testing.T) {
 			s.has("unifi_device.sw", object{"id": "d1", "mac": "aa:bb:cc:00:00:01", "name": "old", "uptime": 1, "port_override": []any{}})
 			s.has("unifi_network.back", object{"id": "n1", "name": "back", "vlan": nil})
 			s.has("unifi_network.dated", object{"id": "n2", "name": "net-20260701", "vlan": nil})
-			s.put("dated.tf", "locals {\n  day = plantimestamp()\n}\nresource \"unifi_network\" \"dated\" {\n  name = \"net-${local.day}-${data.unifi_network.lan.vlan}\"\n}\ndata \"unifi_network\" \"lan\" {}\n")
-			s.world.Data["data.unifi_network.lan"] = object{"vlan": 20}
+			s.put("dated.tf", "locals {\n  day = plantimestamp()\n}\nresource \"unifi_network\" \"dated\" {\n  name = \"net-${local.day}\"\n}\n")
 			s.world.Now = "20260731"
 			opts := s.options()
 			saved := filepath.Join(t.TempDir(), "saved")
@@ -326,6 +325,12 @@ func TestASavedPlanIsCheckedAgainstUniFi(t *testing.T) {
 			opts.DryRun, opts.SavedPlan = true, saved
 			rep := run(t, opts)
 			text := human(rep)
+			if c.want == "other code" {
+				if rep.Err == nil || !strings.Contains(rep.Err.Error(), c.want) {
+					t.Errorf("not refused: %v\n%s", rep.Err, text)
+				}
+				return
+			}
 			if rep.Err != nil {
 				t.Fatal(rep.Err)
 			}

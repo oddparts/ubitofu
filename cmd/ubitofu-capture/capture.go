@@ -237,7 +237,7 @@ func (l loop) reasons(ctx context.Context, rep report, files []string, before ma
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, unsettled(m, before, after, rep.captured())...)
+		out = append(out, unsettled(m.ReadsClock(), before, after, rep.captured())...)
 	}
 	failed, err := l.repo.marker(ctx, l.branch("apply-failed"))
 	if err != nil {
