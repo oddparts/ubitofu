@@ -23,6 +23,7 @@ import (
 
 	"oddparts.dev/ubitofu/internal/config"
 	"oddparts.dev/ubitofu/internal/controller"
+	"oddparts.dev/ubitofu/internal/module"
 )
 
 // Committed with each capture, so merging one accepts the versions it was made with.
@@ -31,9 +32,9 @@ const versionsName = "ubitofu.versions.json"
 // loop is one run in a checkout.
 type loop struct {
 	options
-	cfg    config.Config
-	repo   repo
-	module string // the workdir, relative to the repository
+	cfg  config.Config
+	repo repo
+	path string // the workdir, relative to the repository
 }
 
 func open(ctx context.Context, o options) (loop, error) {
@@ -50,12 +51,12 @@ func open(ctx context.Context, o options) (loop, error) {
 	if err != nil {
 		return loop{}, err
 	}
-	module, err := filepath.Rel(top, dir)
+	path, err := filepath.Rel(top, dir)
 	if err != nil {
 		return loop{}, err
 	}
 	r.dir = top
-	return loop{options: o, cfg: cfg, repo: r, module: module}, nil
+	return loop{options: o, cfg: cfg, repo: r, path: path}, nil
 }
 
 func (l loop) branch(name string) string { return l.prefix + "/" + name }
@@ -98,7 +99,7 @@ func capture(ctx context.Context, o options) error {
 
 	var files []string
 	for _, name := range rep.Outcome.Payload.ChangedPaths {
-		files = append(files, filepath.ToSlash(filepath.Join(l.module, name)))
+		files = append(files, filepath.ToSlash(filepath.Join(l.path, name)))
 	}
 	if len(files) == 0 {
 		return l.nothing(ctx, f, rep)
@@ -116,7 +117,7 @@ func capture(ctx context.Context, o options) error {
 		if err := os.WriteFile(filepath.Join(l.cfg.Workdir, versionsName), versions, 0o644); err != nil {
 			return err
 		}
-		files = append(files, filepath.ToSlash(filepath.Join(l.module, versionsName)))
+		files = append(files, filepath.ToSlash(filepath.Join(l.path, versionsName)))
 	}
 	upkeep := !slices.ContainsFunc(files, func(n string) bool { return filepath.Base(n) != "ubitofu.base.json" })
 	return l.submit(ctx, f, head, rep, files, reasons, upkeep)
@@ -213,16 +214,16 @@ func (l loop) reasons(ctx context.Context, rep report, files []string, before ma
 		}
 	}
 	after, err := plan(ctx, l.cfg.Workdir)
-	again := after
-	if err == nil && len(unsettled(before, after, again, rep.captured())) > 0 {
-		again, err = plan(ctx, l.cfg.Workdir)
-	}
 	if err != nil {
 		// The error stays in the log: a provider may quote a value in it.
 		_, _ = fmt.Fprintln(l.stdout, err)
 		out = append(out, "tofu plan fails with the captured files; the run's log says how")
 	} else {
-		out = append(out, unsettled(before, after, again, rep.captured())...)
+		m, err := module.Load(l.cfg.Workdir)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, unsettled(m, before, after, rep.captured())...)
 	}
 	failed, err := l.repo.marker(ctx, l.branch("apply-failed"))
 	if err != nil {
