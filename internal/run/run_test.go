@@ -1058,6 +1058,9 @@ func TestADeviceIsLookedUpBeforeItIsDeleted(t *testing.T) {
 	}{
 		"the list was cut short":     {answer: []object{{"mac": "aa:bb:cc:00:00:02", "adopted": true}}},
 		"no answer":                  {err: errServer},
+		"another device":             {answer: []object{{"mac": "aa:bb:cc:00:00:03", "adopted": false}}},
+		"nothing about adoption":     {answer: []object{{"mac": "aa:bb:cc:00:00:02"}}},
+		"no mac":                     {answer: []object{{"adopted": false}}},
 		"unknown to UniFi":           {err: errors.New("api.err.UnknownDevice (400)"), deleted: true},
 		"not found":                  {err: errNotFound, deleted: true},
 		"an empty answer":            {answer: []object{}, deleted: true},

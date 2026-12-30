@@ -214,16 +214,8 @@ func (r *reader) unread(types []policy.Policy, err error) {
 // that Read reads, so a list that lacks one is no second opinion.
 func (c Client) DeviceGone(ctx context.Context, mac string) (bool, error) {
 	r := reader{Client: c}
-	type device struct {
-		Adopted bool `json:"adopted"`
-	}
-	var answer struct {
-		Meta struct {
-			RC string `json:"rc"`
-		} `json:"meta"`
-		Data []device `json:"data"`
-	}
-	path := r.path("stat/device/"+url.PathEscape(strings.ToLower(mac)), "")
+	mac = strings.ToLower(strings.ReplaceAll(mac, "-", ":"))
+	path := r.path("stat/device/"+url.PathEscape(mac), "")
 	var body json.RawMessage
 	err := c.API.Do(ctx, http.MethodGet, path, nil, &body)
 	switch {
@@ -232,9 +224,18 @@ func (c Client) DeviceGone(ctx context.Context, mac string) (bool, error) {
 	case err != nil:
 		return c.NotFound != nil && c.NotFound(err) || strings.Contains(err.Error(), "api.err.UnknownDevice"), nil
 	}
-	readable := json.Unmarshal(body, &answer) == nil && answer.Meta.RC == "ok" && answer.Data != nil
-	// A forgotten device that is still plugged in is listed again, to be adopted.
-	return readable && !slices.ContainsFunc(answer.Data, func(d device) bool { return d.Adopted }), nil
+	records, err := decode("stat/device", body)
+	gone := err == nil
+	for _, record := range records {
+		var device struct {
+			MAC     string `json:"mac"`
+			Adopted *bool  `json:"adopted"`
+		}
+		// A forgotten device that is still plugged in is listed again, to be adopted.
+		readable := json.Unmarshal(record, &device) == nil && strings.EqualFold(device.MAC, mac) && device.Adopted != nil
+		gone = gone && readable && !*device.Adopted
+	}
+	return gone, nil
 }
 
 // readExtra lists one Extra endpoint. It fails only when ctx is done.
