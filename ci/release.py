@@ -26,8 +26,9 @@ in pyproject.toml has no tag, it tags the commit that set that version and pushe
 the tag, if that commit passed CI and a full run of the live tests. The GitHub
 mirror's release workflow publishes it to PyPI and as a GitHub release.
 
-check-tag runs there first, where those results cannot be read. It refuses a tag
-that `tag` did not make.
+check-tag runs there first. It refuses a tag that `tag` did not make, or whose
+commit has not passed the mirror's own CI. The live results cannot be read there,
+so for those it has only the tag's word.
 
 verify checks CHANGELOG.md against .kacl.yml, so stage can rely on it.
 """
@@ -234,6 +235,14 @@ def _check_tag(remote: str, tag: str) -> str:
         raise SystemExit(f"{tag} is not on main")
     if tag != f"v{_version()}":
         raise SystemExit(f"{tag} holds version {_version()}")
+    # Anyone who can push a tag can write its message, but not these results. A pull
+    # request's run is not proof: a fork's own workflow file can have made it.
+    runs = _pages("actions/workflows/ci.yml/runs", "workflow_runs", head_sha=commit)
+    ours = [run for run in runs if run["event"] in ("push", "workflow_dispatch")]
+    newest = max(ours, key=lambda run: run["id"], default={"conclusion": "none"})
+    if newest["conclusion"] != "success":
+        raise SystemExit(f"{commit} has not passed ci here ({newest['conclusion']}); "
+                         f"run ci on {tag} if it is missing, then run this again")
     return f"{tag} was cut from {commit[:12]} after its checks passed"
 
 

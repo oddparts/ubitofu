@@ -140,9 +140,40 @@ def test_tag_pushes_only_a_checked_commit(commit: str, monkeypatch: pytest.Monke
     assert _git("ls-remote", "--tags", "origin") == ""
 
     lists["actions/runs"] = [_live(commit=commit)]
+    lists["actions/workflows/ci.yml/runs"] = [_mirror()]
     release._tag("origin")
     assert "refs/tags/v0.12.0" in _git("ls-remote", "--tags", "origin")
     assert "after its checks passed" in release._check_tag("origin", "v0.12.0")
+
+
+def _mirror(run_id: int = 1, conclusion: str | None = "success", event: str = "push") -> dict:
+    return {"id": run_id, "conclusion": conclusion, "event": event}
+
+
+@pytest.mark.parametrize(
+    ("runs", "passes"),
+    [
+        ([], False),
+        ([_mirror(conclusion="failure")], False),
+        ([_mirror(conclusion=None)], False),
+        ([_mirror(event="pull_request")], False),
+        ([_mirror(2, "failure"), _mirror(1)], False),
+        ([_mirror(1, "failure"), _mirror(2, event="workflow_dispatch")], True),
+    ],
+)
+def test_check_tag_needs_more_than_the_tags_word(
+    commit: str, monkeypatch: pytest.MonkeyPatch, runs: list[dict], passes: bool
+) -> None:
+    asked = []
+    monkeypatch.setattr(release, "_pages", lambda *a, **query: asked.append(query) or runs)
+    _git("tag", "-a", "v0.12.0", "-m", f"Checked-commit: {commit}")
+    _git("push", "-q", "--tags", "origin")
+    if passes:
+        release._check_tag("origin", "v0.12.0")
+    else:
+        with pytest.raises(SystemExit, match="has not passed ci here"):
+            release._check_tag("origin", "v0.12.0")
+    assert asked == [{"head_sha": commit}]
 
 
 def test_check_tag_refuses_what_tag_did_not_make(commit: str) -> None:
