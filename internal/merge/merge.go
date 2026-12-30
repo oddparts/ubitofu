@@ -96,6 +96,10 @@ type Input struct {
 	Unmanaged   []UnmanagedObject
 	Base        *base.File // only read; nil is empty
 	AllowDelete []string
+	// Released are deletions a person allowed for an earlier run that has not been
+	// merged: past the limit, but not past an incomplete list or, unless it is in
+	// AllowDelete too, a change to the code.
+	Released []string
 	// Unread is that UniFi failed to list a type the module manages.
 	Unread bool
 	// DeletionLimit is how many deletions the brake trips at; 0 is the default.
@@ -145,7 +149,7 @@ func Decide(in Input) Result {
 	slices.SortFunc(objects, func(a, b Object) int { return cmp.Compare(a.Address, b.Address) })
 	rekeyed, rekeyedNew := idChanges(objects, in.Unmanaged)
 
-	b := brake{managed: map[string]int{}, missing: map[string]int{}, unread: in.Unread}
+	b := brake{managed: map[string]int{}, missing: map[string][]string{}, unread: in.Unread}
 	for _, o := range objects {
 		inState := !o.Importing && o.Base.Kind() != value.KindNull
 		inCode := o.Desired.Kind() != value.KindNull
@@ -153,11 +157,8 @@ func Decide(in Input) Result {
 		if inState && inCode {
 			b.managed[o.Type]++
 			if gone && rekeyed[o.Address] == "" {
-				b.missing[o.Type]++
+				b.missing[o.Type] = append(b.missing[o.Type], o.Address)
 				b.unread = b.unread || o.Listing != NotListed
-				if in.held(o.Address) {
-					out.Held = append(out.Held, o.Address)
-				}
 			}
 		}
 		say := func(kind Kind, reason string) {
@@ -204,14 +205,8 @@ func Decide(in Input) Result {
 			merge(in.Base, o, &out)
 		}
 	}
-	for _, d := range b.decide(in) {
-		if d.Reason == DeletionLimit {
-			out.Held = append(out.Held, d.Address)
-		}
-		out.Decisions = append(out.Decisions, d)
-	}
-	slices.Sort(out.Held)
-	out.Held = slices.Compact(out.Held)
+	decisions, held := b.decide(in)
+	out.Decisions, out.Held = append(out.Decisions, decisions...), held
 
 	for _, u := range in.Unmanaged {
 		d := Decision{Kind: Adopt, Reason: NewObject, Type: u.Type, ImportID: u.ImportID}
@@ -229,36 +224,36 @@ func Decide(in Input) Result {
 	return out
 }
 
-// held reports a deletion an earlier run held back and nobody has released.
-func (in Input) held(address string) bool {
-	return slices.Contains(in.Base.Held, address) && !slices.Contains(in.AllowDelete, address)
-}
-
 // brake holds deletions back. missing counts every object that state and code
 // have and UniFi seems not to, whether or not it may be deleted: otherwise
 // allowing one of five would release four that nobody named.
 type brake struct {
-	deleted          []Object
-	missing, managed map[string]int // by type
-	unread           bool           // UniFi's lists do not show all that is missing
+	deleted []Object
+	missing map[string][]string // addresses by type
+	managed map[string]int      // by type
+	unread  bool                // UniFi's lists do not show all that is missing
 }
 
-func (b brake) decide(in Input) []Decision {
+// decide also returns the addresses to hold until a person releases each: all
+// that a tripped limit counted, confirmed or not, but for those deleted now.
+func (b brake) decide(in Input) (out []Decision, held []string) {
 	limit, total := cmp.Or(in.DeletionLimit, defaultDeletionLimit), 0
-	for _, n := range b.missing {
-		total += n
+	for _, addresses := range b.missing {
+		total += len(addresses)
 	}
-	var out []Decision
 	for _, o := range b.deleted {
 		d := Decision{Kind: Delete, Reason: Deleted, Address: o.Address, Type: o.Type}
 		reason, why := DeletionLimit, ""
+		allowed, released := slices.Contains(in.AllowDelete, o.Address), slices.Contains(in.Released, o.Address)
 		switch {
-		case slices.Contains(in.AllowDelete, o.Address):
+		case allowed && !released, released && !b.unread:
+		case released:
+			reason, why = DeletionWaits, "UniFi's lists are incomplete, so an earlier release does not hold"
 		case total >= limit:
 			why = fmt.Sprintf("%d objects were deleted in UniFi, which is at or over the limit of %d", total, limit)
-		case b.missing[o.Type] == b.managed[o.Type]:
-			why = fmt.Sprintf("every %s was deleted in UniFi (%d)", o.Type, b.missing[o.Type])
-		case in.held(o.Address):
+		case len(b.missing[o.Type]) == b.managed[o.Type]:
+			why = fmt.Sprintf("every %s was deleted in UniFi (%d)", o.Type, b.managed[o.Type])
+		case slices.Contains(in.Base.Held, o.Address):
 			why = "it is one of several deletions held back together, and nobody has released it"
 		case b.unread:
 			reason, why = DeletionWaits, "UniFi's lists are incomplete, so more objects may be gone. The next complete run settles it"
@@ -269,7 +264,17 @@ func (b brake) decide(in Input) []Decision {
 		}
 		out = append(out, d)
 	}
-	return out
+	for typ, addresses := range b.missing {
+		tripped := total >= limit || len(addresses) == b.managed[typ]
+		for _, address := range addresses {
+			deleted := slices.ContainsFunc(out, func(d Decision) bool { return d.Kind == Delete && d.Address == address })
+			if !deleted && (tripped || slices.Contains(in.Base.Held, address)) {
+				held = append(held, address)
+			}
+		}
+	}
+	slices.Sort(held)
+	return out, held
 }
 
 // idChanges pairs objects UniFi lost with unmanaged ones of the same type and

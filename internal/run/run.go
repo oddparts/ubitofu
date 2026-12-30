@@ -49,6 +49,7 @@ type Options struct {
 	DryRun      bool
 	AllowDelete []string
 	HoldDelete  []string    // deletions that an earlier, unmerged run held back
+	Released    []string    // deletions that a person allowed for an earlier, unmerged run
 	SavedPlan   string      // a plan file about to be applied, to check against UniFi
 	Warn        func(error) // failures that do not stop the run
 
@@ -184,7 +185,7 @@ func reconcile(ctx context.Context, opts Options, rep *report.Report) error {
 	code := newCode(m, schema, plan)
 	captures.Held = append(captures.Held, opts.HoldDelete...)
 	input := merge.Input{
-		Base: captures, AllowDelete: opts.AllowDelete, DeletionLimit: opts.Config.DeletionLimit,
+		Base: captures, AllowDelete: opts.AllowDelete, Released: opts.Released, DeletionLimit: opts.Config.DeletionLimit,
 		Unread: slices.ContainsFunc(types(m), func(typ string) bool { return inv.Unread[typ] != "" }),
 	}
 	input.Objects, input.Unmanaged = objects(code, plan, inv, opts.Config.Site)

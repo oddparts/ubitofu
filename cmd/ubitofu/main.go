@@ -61,6 +61,7 @@ type options struct {
 	detailedExitCode bool
 	allowDelete      []string
 	holdDelete       []string
+	releasedDelete   []string
 	plan             string
 }
 
@@ -126,6 +127,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		flags.Func("allow-delete", "reconcile: allow removing the resource at `address`; repeatable", addresses(&opts.allowDelete))
 		flags.Func("hold-delete", "reconcile: keep the resource at `address` until --allow-delete names it, "+
 			"as after an unmerged run that held it; repeatable", addresses(&opts.holdDelete))
+		flags.Func("released-delete", "reconcile: the resource at `address` was released with --allow-delete in an earlier, unmerged run; "+
+			"needs complete lists, and unchanged code unless --allow-delete names it too; repeatable", addresses(&opts.releasedDelete))
 	}
 	help := func(w io.Writer) {
 		_, _ = fmt.Fprint(w, usage)
