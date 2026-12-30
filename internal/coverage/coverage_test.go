@@ -83,6 +83,12 @@ func TestBuckets(t *testing.T) {
 			record("unifi_ap_group", `{"name":"n","attr_hidden_id":"x","unseen":1}`),
 			record("unifi_firewall_policy", `{"name":"n","predefined":false,"source":{"matching_target":"APP"},"z":1}`),
 			record("unifi_firewall_policy", `{"name":"n","predefined":true,"y":1}`),
+			record("unifi_wan_sla", `{"name":"Custom Verification","monitor_health_type":"MAJORITY","monitors":[
+				{"type":"ICMP","target":"192.0.2.1","interval":3,"time_period":60,"alert":{"threshold_policy":"any","loss_threshold":50}},
+				{"type":"DNS","target":"1.1.1.1","domain":"ui.com","interval":10,"time_period":30,
+				 "alert":{"threshold_policy":"any","latency_threshold":1500,"loss_threshold":100}},
+				{"type":"DNS","target":"8.8.8.8","domain":"ui.com","interval":10,"time_period":30,
+				 "alert":{"threshold_policy":"any","latency_threshold":1500,"loss_threshold":100}}]}`),
 		},
 	}
 	extra := allRead()
@@ -125,6 +131,7 @@ func TestBuckets(t *testing.T) {
 		"endpoint rest/x: built-in objects cannot be managed",
 		"endpoint v2/api/site/{site}/trafficrules: built-in traffic rules cannot be managed",
 		"resource unifi_power_supervisor: ubitofu never adopts it",
+		"resource unifi_wan_sla: a profile is as a gateway upgrade makes it, apart perhaps from its ping target",
 		"section super_mgmt: console-scope; a site-scoped unifi_setting cannot model it",
 	)
 }

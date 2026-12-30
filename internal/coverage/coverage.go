@@ -159,6 +159,11 @@ func (r *Report) record(record controller.Record, paths, readOnly []string) {
 				"resource", record.Type, "the provider cannot express a policy that matches an application",
 			})
 		}
+		if record.Type == "unifi_wan_sla" {
+			r.Accepted = append(r.Accepted, Finding{
+				"resource", record.Type, "a profile is as a gateway upgrade makes it, apart perhaps from its ping target",
+			})
+		}
 		return
 	}
 	switch {

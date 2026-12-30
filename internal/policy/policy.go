@@ -148,20 +148,27 @@ func noAppTarget(r map[string]any) bool {
 func notPredefined(r map[string]any) bool { return r["predefined"] != true }
 
 // An upgrade turns a gateway's old echo and DNS checks into a profile. Nothing
-// marks it, so it is told by its content until someone edits it.
+// marks it, so it is told by its content until someone edits it. The ping target
+// was the gateway's own setting, so it can be anything.
 func notMigrated(r map[string]any) bool {
 	monitors, _ := r["monitors"].([]any)
 	var checks []string
 	for _, m := range monitors {
 		m, _ := m.(map[string]any)
+		target := m["target"]
+		if m["type"] == "ICMP" {
+			target = ""
+		}
 		alert, _ := m["alert"].(map[string]any)
-		checks = append(checks, fmt.Sprint(m["type"], m["interval"], m["time_period"],
+		checks = append(checks, fmt.Sprint(m["type"], target, m["domain"], m["interval"], m["time_period"],
 			alert["threshold_policy"], alert["latency_threshold"], alert["loss_threshold"], alert["jitter_threshold"]))
 	}
-	icmp := fmt.Sprint("ICMP", 3, 60, "any", nil, 50, nil)
-	dns := fmt.Sprint("DNS", 10, 30, "any", 1500, 100, nil)
+	icmp := fmt.Sprint("ICMP", "", nil, 3, 60, "any", nil, 50, nil)
+	dns := func(server string) string {
+		return fmt.Sprint("DNS", server, "ui.com", 10, 30, "any", 1500, 100, nil)
+	}
 	return r["name"] != "Custom Verification" || r["monitor_health_type"] != "MAJORITY" ||
-		!slices.Equal(checks, []string{icmp, dns, dns})
+		!slices.Equal(checks, []string{icmp, dns("1.1.1.1"), dns("8.8.8.8")})
 }
 
 var table = map[string]Policy{
