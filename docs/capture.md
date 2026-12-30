@@ -95,7 +95,7 @@ jobs:
     uses: oddparts/ubitofu/.github/workflows/capture.yml@COMMIT
     with:
       mode: applied
-      apply-outcome: ${{ contains('success skipped', needs.apply.result) && 'success' || 'failure' }}
+      apply-outcome: ${{ needs.apply.result == 'success' && 'success' || 'failure' }}
       ubitofu-ref: COMMIT
       directory: network
     secrets: inherit
@@ -112,9 +112,12 @@ UBITOFU_TOKEN=... ubitofu-capture gate --plan tfplan
 tofu apply tfplan
 ```
 
-This refuses when an object the plan changes is no longer as the plan found it.
-A change made in the seconds between this check and the write is still lost. A
-refusal here counts as a failed apply, so the capture that follows waits for you.
+This refuses when an object the plan changes is no longer as the plan found it,
+or when a new plan of the same commit would write something else. A name with
+`plantimestamp()` in it may differ by its digits. An edit in UniFi to the same
+setting in the seconds between this check and the write can still be lost, because
+UniFi has no conditional write that we know of. A refusal here counts as a failed
+apply, so the capture that follows waits for you.
 
 A gate that passes pushes the branch `ubitofu/apply-failed`, so captures wait
 for you until `applied` reports success and UniFi agrees with the code. That way
@@ -167,10 +170,9 @@ them, so set `UNIFI_CAPTURE_TOKEN`.
 
 A capture is planned against one commit of `main` and is not merged if `main`
 has moved since. No forge can check that in the merge itself, so a commit pushed
-in that same second goes unseen. Protect `main` with "require branches to be up
-to date" (GitHub) or "block merge if pull request is outdated" (Forgejo) to
-close that gap. The plan and gate before the next apply look at both together
-in any case.
+in that same second goes unseen. Automatic merging therefore needs `main`
+protected with "require branches to be up to date" (GitHub) or "block merge if
+pull request is outdated" (Forgejo).
 
 A type that UniFi fails to list is such an item, and the rest is still captured.
 While it lasts, `gate` refuses to apply, because nobody can tell whether those
@@ -182,9 +184,10 @@ Each of them then stays held until you release it or the object is back in UniFi
 even when fewer than five are left.
 
 To release deletions, run the capture by hand with their addresses in
-`allow-delete`. The release holds while that pull request stays open. The same
-releases an object that UniFi deleted while the code held a change to it that was
-not applied yet, which otherwise waits for you.
+`allow-delete`. The release holds while that pull request stays open and UniFi
+lists every type you manage. The same releases an object that UniFi deleted while
+the code held a change to it that was not applied yet, which otherwise waits for
+you; if the code changes again before the merge, that needs a new release.
 
 No deletion is made while UniFi fails to list a type you manage, or while OpenTofu
 misses an object that UniFi's list does not show as gone. Other changes are.
