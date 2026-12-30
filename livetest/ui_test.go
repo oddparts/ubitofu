@@ -110,7 +110,7 @@ func (u *UI) call(t *testing.T, method, collection string, body any) []object {
 	path := u.path(collection)
 	status, raw, err := u.send(t.Context(), method, path, body)
 	if err != nil || !isOK(status) {
-		t.Fatalf("%s %s: HTTP %d: %.600s %v", method, path, status, raw, err)
+		t.Fatalf("%s %s: HTTP %d: %.600s %v", method, path, status, scrub(string(raw)), err)
 	}
 	if strings.HasPrefix(collection, "v2/") {
 		return decodeV2(t, method, path, raw)
@@ -123,7 +123,7 @@ func (u *UI) call(t *testing.T, method, collection string, body any) []object {
 		Data []object `json:"data"`
 	}
 	if err := json.Unmarshal(raw, &envelope); err != nil || envelope.Meta.RC != "ok" {
-		t.Fatalf("%s %s: HTTP %d: %.600s", method, path, status, raw)
+		t.Fatalf("%s %s: HTTP %d: %.600s", method, path, status, scrub(string(raw)))
 	}
 	return envelope.Data
 }
@@ -133,7 +133,7 @@ func decodeV2(t *testing.T, method, path string, raw []byte) []object {
 	var answer any
 	if len(bytes.TrimSpace(raw)) > 0 {
 		if err := json.Unmarshal(raw, &answer); err != nil {
-			t.Fatalf("%s %s: not JSON: %.600s", method, path, raw)
+			t.Fatalf("%s %s: not JSON: %.600s", method, path, scrub(string(raw)))
 		}
 	}
 	var out []object
@@ -154,7 +154,7 @@ func (u *UI) create(t *testing.T, collection string, body object) object {
 	t.Helper()
 	got := u.call(t, http.MethodPost, collection, body)
 	if len(got) == 0 || idOf(got[0]) == "" {
-		t.Fatalf("create in %s answered no object: %v", collection, got)
+		t.Fatalf("create in %s answered no object: %s", collection, scrub(fmt.Sprint(got)))
 	}
 	return got[0]
 }
