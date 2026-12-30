@@ -121,5 +121,13 @@ cap applied --outcome success; want "marker cleared" '[ $rc = 0 ] && ! heads | g
 say "7 a controller that has just restarted"
 rename $AP Shed; cap capture --min-uptime 24h; want "goes to review" 'pulls open | grep -q ubitofu/review'; sync
 cap capture; want "moves to auto and merges later" 'main Shed && [ -z "$(pulls open)" ]'; sync
+say "8 main has a required check and allows only rebase merges"
+fj $OWNER PATCH /repos/owner/net -d '{"allow_squash_merge":false,"allow_merge_commits":false}' | jq .allow_rebase
+fj $OWNER POST /repos/owner/net/branch_protections -d '{"rule_name":"main","enable_push":true,"enable_status_check":true,"status_check_contexts":["plan"]}' | jq -r .rule_name
+rename $AP Barn; cap capture --merge-method rebase
+want "waits for the check, telling nobody" 'pulls open | grep -q ubitofu/auto && [ ! -s $W/told ]'
+sha=$(person ls-remote origin refs/heads/ubitofu/auto | cut -f1); sync
+fj $OWNER POST "/repos/owner/net/statuses/$sha" -d '{"context":"plan","state":"success"}' | jq -r .status
+cap capture --merge-method rebase; want "the next run merges it" 'main Barn && [ -z "$(pulls open)" ]'; sync
 say "Result"; pulls all
 if [ -s $W/missed ]; then echo "Failed:"; cat $W/missed; exit 1; fi; echo "The capture loop works as documented."

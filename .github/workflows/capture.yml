@@ -30,6 +30,10 @@ on:
         description: "Merge captures that need nobody"
         type: boolean
         default: false
+      merge-method:
+        description: "squash, rebase or merge; one the repository allows"
+        type: string
+        default: squash
       allow-delete:
         description: "Addresses released from the deletion limit for this run"
         type: string
@@ -91,6 +95,7 @@ jobs:
           MODE: ${{ inputs.mode }}
           BASE: ${{ inputs.base || github.event.repository.default_branch }}
           AUTOMERGE: ${{ inputs.automerge }}
+          MERGE_METHOD: ${{ inputs.merge-method }}
           ALLOW_DELETE: ${{ inputs.allow-delete }}
           OUTCOME: ${{ inputs.apply-outcome }}
           PREFIX: ${{ inputs.branch-prefix }}
@@ -99,4 +104,4 @@ jobs:
           UBITOFU_TOKEN: ${{ secrets.UNIFI_CAPTURE_TOKEN || github.token }}
         run: |
           ubitofu-capture "$MODE" --base "$BASE" --branch-prefix "$PREFIX" --automerge="$AUTOMERGE" \
-            --allow-delete "$ALLOW_DELETE" --outcome "$OUTCOME" --notify "$NOTIFY"
+            --merge-method "$MERGE_METHOD" --allow-delete "$ALLOW_DELETE" --outcome "$OUTCOME" --notify "$NOTIFY"

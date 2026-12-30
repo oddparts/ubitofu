@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -131,18 +132,24 @@ func (f forge) close(ctx context.Context, branch, base string) error {
 	return err
 }
 
-// merge squashes the pull request, only while its head is still sha.
-func (f forge) merge(ctx context.Context, number int, sha string) error {
+// errNotYet is the answer to a merge while required checks have not passed.
+var errNotYet = errors.New("the forge does not allow it")
+
+// merge merges the pull request, only while its head is still sha.
+func (f forge) merge(ctx context.Context, number int, how, sha string) error {
 	method, path := http.MethodPut, fmt.Sprintf("/pulls/%d/merge", number)
-	body := map[string]string{"merge_method": "squash", "sha": sha}
+	body := map[string]string{"merge_method": how, "sha": sha}
 	if f.forgejo {
-		method, body = http.MethodPost, map[string]string{"Do": "squash", "head_commit_id": sha}
+		method, body = http.MethodPost, map[string]string{"Do": how, "head_commit_id": sha}
 	}
 	for try := 1; ; try++ {
 		status, err := f.do(ctx, method, path, body, nil)
 		// Both forges answer 405 until they have worked out that a new pull request can merge.
-		if status != http.StatusMethodNotAllowed || try == 5 {
+		if status != http.StatusMethodNotAllowed {
 			return err
+		}
+		if try == 5 {
+			return fmt.Errorf("%w: %w", errNotYet, err)
 		}
 		select {
 		case <-ctx.Done():

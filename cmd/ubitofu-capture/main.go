@@ -29,6 +29,7 @@ type options struct {
 	base        string
 	prefix      string // of every branch the recipe owns
 	automerge   bool
+	mergeMethod string
 	allowDelete []string
 	outcome     string
 	minUptime   time.Duration
@@ -68,6 +69,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, o optio
 	flags.StringVar(&o.base, "base", "main", "the `branch` captures are proposed to")
 	flags.StringVar(&o.prefix, "branch-prefix", "ubitofu", "`prefix` of the branches this recipe owns")
 	flags.BoolVar(&o.automerge, "automerge", false, "merge captures that need nobody")
+	flags.StringVar(&o.mergeMethod, "merge-method", "squash", "`how` to merge them: squash, rebase or merge")
 	flags.StringVar(&allow, "allow-delete", "", "`addresses` to release from the deletion limit, separated by spaces or commas")
 	flags.StringVar(&o.outcome, "outcome", "", "applied: the apply's `result`, success or failure")
 	flags.StringVar(&o.notify, "notify", "", "shell `command` to run when a person is needed")

@@ -117,8 +117,12 @@ Items that need you but wrote nothing, such as a conflict, do not hold up other
 captures; they are listed in the pull request and sent to `notify`. If you
 commit to one of these branches, the recipe stops touching it: merge or delete
 it to let captures continue. Closing a pull request does not reject a change,
-and the next run proposes it again; change it in UniFi or in the code. Merges
-are squash merges, so the repository has to allow them.
+and the next run proposes it again; change it in UniFi or in the code.
+
+Merges are squash merges; set `merge-method` to `rebase` or `merge` if your
+repository does not allow those. When `main` has required checks, the run that
+opens the pull request leaves it, and the next run merges it once they pass. If
+the forge still refuses then, you are told.
 
 A type that UniFi fails to list is such an item, and the rest is still captured.
 While it lasts, `gate` refuses to apply, because nobody can tell whether those

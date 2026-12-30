@@ -353,7 +353,7 @@ func (l loop) submit(ctx context.Context, f forge, head string, rep report, file
 	}
 	_, _ = fmt.Fprintln(l.stdout, "proposed", p.URL)
 
-	merged := false
+	merged, waiting := false, false
 	if l.automerge && len(reasons) == 0 {
 		// The plan was checked against head; if the base moved, the next run checks again.
 		now, err := l.repo.remote(ctx, l.base)
@@ -363,7 +363,12 @@ func (l loop) submit(ctx context.Context, f forge, head string, rep report, file
 		if now != head {
 			return nil
 		}
-		if err := f.merge(ctx, p.Number, sha); err != nil {
+		err = f.merge(ctx, p.Number, l.mergeMethod, sha)
+		if errors.Is(err, errNotYet) && !same {
+			// Its checks have only just started: the next run merges it, or says why not.
+			_, _ = fmt.Fprintln(l.stdout, "not merged yet, the next run tries again:", err)
+			waiting = true
+		} else if err != nil {
 			reasons = []string{"the merge failed: " + err.Error()}
 		} else {
 			merged = true
@@ -381,6 +386,9 @@ func (l loop) submit(ctx context.Context, f forge, head string, rep report, file
 	attention := rep.attention()
 	if merged && len(attention) == 0 {
 		return l.repo.mark(ctx, l.branch("notified"), "")
+	}
+	if waiting && len(attention) == 0 {
+		return nil
 	}
 	news := strings.TrimSpace(rep.Outcome.Summary + "\n" + strings.Join(reasons, "\n") + "\n" + items(attention))
 	// The tree, not the commit: the same proposal tomorrow is not news.

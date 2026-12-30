@@ -39,6 +39,7 @@ type fakePull struct {
 	Number                         int
 	Head, Base, Title, Body, State string
 	Merged                         bool
+	How                            string
 }
 
 const fakeTofu = `#!/bin/sh
@@ -168,7 +169,7 @@ func (l *lab) serve(w http.ResponseWriter, r *http.Request) {
 		p := l.pulls[n-1]
 		sha := in["sha"] + in["head_commit_id"]
 		sh(l.t, l.origin, "update-ref", "refs/heads/"+p.Base, sha)
-		p.State, p.Merged = "closed", true
+		p.State, p.Merged, p.How = "closed", true, in["merge_method"]+in["Do"]
 	case r.Method == http.MethodPost:
 		p := &fakePull{Number: len(l.pulls) + 1, Head: in["head"], Base: in["base"], Title: in["title"], Body: in["body"], State: "open"}
 		l.pulls = append(l.pulls, p)
@@ -461,10 +462,27 @@ func TestAReleasedDeletionStaysReleasedWhileProposed(t *testing.T) {
 func TestAFailedMergeIsReported(t *testing.T) {
 	l := accepted(t)
 	l.mergeStatus = http.StatusMethodNotAllowed
+	before := l.notices()
+	l.capture("--automerge")
+	if l.last().Merged || l.notices() != before {
+		t.Errorf("told a person while the checks may still run: %s", l.out.String())
+	}
 	l.capture("--automerge")
 	data, _ := os.ReadFile(filepath.Join(l.ctl, "notified"))
 	if l.last().Merged || !strings.Contains(string(data), "the merge failed") {
 		t.Errorf("the failed merge passed silently:\n%s", data)
+	}
+}
+
+func TestACaptureMergesOnceItsChecksPass(t *testing.T) {
+	l := accepted(t)
+	l.mergeStatus = http.StatusMethodNotAllowed
+	l.capture("--automerge")
+	l.mergeStatus = 0
+	before := l.notices()
+	l.capture("--automerge", "--merge-method", "rebase")
+	if p := l.last(); !p.Merged || p.Number != 2 || p.How != "rebase" || l.notices() != before {
+		t.Errorf("want the same pull request merged by rebase: %+v\n%s", p, l.out.String())
 	}
 }
 
