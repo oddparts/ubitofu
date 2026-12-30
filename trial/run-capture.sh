@@ -70,17 +70,10 @@ main() { person fetch -q origin main; git grep -q "$1" FETCH_HEAD -- '*.tf'; }
 AP=$(ui GET stat/device | jq -r '.data[]|select(.type=="uap")|._id'); SW=$(ui GET stat/device | jq -r '.data[]|select(.type=="usw")|._id')
 rename() { ui PUT rest/device/$1 -d "{\"name\":\"$2\"}" | jq -c .meta; }
 
-say "1 first capture goes to a person"
+say "1 first capture merges itself and records the versions"
 rename $AP Hallway; cap capture
-want "first capture is open for review" 'pulls open | grep -q "ubitofu/review"'
-want "it is not on main" '! main Hallway'
-want "somebody was told" '[ -s $W/told ]'
-one=$(person ls-remote origin refs/heads/ubitofu/review); sync
-cap capture; want "same news is not told twice" '[ ! -s $W/told ]'
-want "an unchanged proposal is left alone" '[ "$one" = "$(person ls-remote origin refs/heads/ubitofu/review)" ]'
-fj $OWNER GET "/repos/owner/net/pulls?state=open" | jq -r '.[0].body'
-person_merges; sync
-want "main has it after a person merged" 'main Hallway'
+want "first capture merged" 'main Hallway && git show FETCH_HEAD:ubitofu.versions.json | jq -e .controller'
+want "nobody was told" '[ ! -s $W/told ]'; sync
 say "2 next UI edit merges itself"
 rename $AP Landing; cap gate; want "gate refuses before the capture" '[ $rc = 1 ]'; sync
 cap capture; want "merged by itself" 'main Landing && [ -z "$(pulls open)" ]'
@@ -119,7 +112,11 @@ cap applied --outcome success; want "an apply that did not stick is refused" '[ 
 person_merges; sync
 cap applied --outcome success; want "marker cleared" '[ $rc = 0 ] && ! heads | grep -q apply-failed'; echo "heads: $(heads)"
 say "7 a controller that has just restarted"
-rename $AP Shed; cap capture --min-uptime 24h; want "goes to review" 'pulls open | grep -q ubitofu/review'; sync
+rename $AP Shed; cap capture --min-uptime 24h; want "goes to review" 'pulls open | grep -q ubitofu/review && ! main Shed'
+want "somebody was told" '[ -s $W/told ]'; fj $OWNER GET "/repos/owner/net/pulls?state=open" | jq -r '.[0].body'
+one=$(person ls-remote origin refs/heads/ubitofu/review); sync
+cap capture --min-uptime 24h; want "same news is not told twice" '[ ! -s $W/told ]'
+want "an unchanged proposal is left alone" '[ "$one" = "$(person ls-remote origin refs/heads/ubitofu/review)" ]'; sync
 cap capture; want "moves to auto and merges later" 'main Shed && [ -z "$(pulls open)" ]'; sync
 say "8 main has a required check and allows only rebase merges"
 fj $OWNER PATCH /repos/owner/net -d '{"allow_squash_merge":false,"allow_merge_commits":false}' | jq .allow_rebase

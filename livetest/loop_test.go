@@ -162,18 +162,12 @@ func (l *Loop) propose() pull {
 	return *l.pulls[len(l.pulls)-1]
 }
 
-// accept is the person merging the first capture, which records the versions.
+// accept merges the first capture, which records the versions.
 func (l *Loop) accept() {
 	l.t.Helper()
-	p := l.propose()
-	if p.merged || p.head != "ubitofu/review" {
-		l.t.Fatalf("the first capture should wait for a person: %+v", p)
+	if p := l.propose(); !p.merged {
+		l.t.Fatalf("the first capture did not merge: %+v\n%s", p, p.body)
 	}
-	l.git(l.origin, "update-ref", "refs/heads/main", "refs/heads/"+p.head)
-	l.git(l.origin, "update-ref", "-d", "refs/heads/"+p.head)
-	l.mu.Lock()
-	l.pulls[len(l.pulls)-1].state = "closed"
-	l.mu.Unlock()
 	l.sync()
 }
 

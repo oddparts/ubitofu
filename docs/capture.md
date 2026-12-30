@@ -140,7 +140,7 @@ capture goes to review when:
   change a captured setting;
 - a new object needs a secret;
 - it is the first since the controller, the provider or ubitofu changed
-  (`ubitofu.versions.json` records what you last merged);
+  (the first capture records them in `ubitofu.versions.json`);
 - the plan after it would give a setting another value than the plan before it;
 - the last apply failed, did not stick or was never confirmed, until one
   succeeds;

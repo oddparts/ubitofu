@@ -116,6 +116,8 @@ func capture(ctx context.Context, o options) error {
 	}
 	if changed != "" {
 		reasons = append(reasons, changed)
+	}
+	if versions != nil {
 		if err := os.WriteFile(filepath.Join(l.cfg.Workdir, versionsName), versions, 0o644); err != nil {
 			return err
 		}
@@ -255,7 +257,8 @@ func (l loop) reasons(ctx context.Context, rep report, files []string, before ma
 	return out, nil
 }
 
-// versions returns the new versions file and why it differs, or "".
+// versions returns the new versions file, nil if it is as it was, and what changed
+// since a capture was last merged. Before the first one nothing can have.
 func (l loop) versions(ctx context.Context, info controllerInfo) ([]byte, string, error) {
 	out, err := exec.CommandContext(ctx, l.ubitofu, "--version").Output()
 	if err != nil {
@@ -286,10 +289,10 @@ func (l loop) versions(ctx context.Context, info controllerInfo) ([]byte, string
 	data = append(data, '\n')
 	was, err := os.ReadFile(filepath.Join(l.cfg.Workdir, versionsName))
 	if errors.Is(err, fs.ErrNotExist) {
-		return data, "first capture: these versions have not been accepted yet", nil
+		return data, "", nil
 	}
 	if err != nil || string(was) == string(data) {
-		return data, "", err
+		return nil, "", err
 	}
 	var old map[string]string
 	if err := json.Unmarshal(was, &old); err != nil {

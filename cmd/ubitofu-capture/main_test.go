@@ -264,7 +264,7 @@ func (l *lab) last() *fakePull {
 	return l.pulls[len(l.pulls)-1]
 }
 
-// accepted is a lab whose versions a person has already merged once.
+// accepted is a lab with one capture merged, so its versions are recorded.
 func accepted(t *testing.T) *lab {
 	t.Helper()
 	l := newLab(t)
@@ -277,22 +277,24 @@ func accepted(t *testing.T) *lab {
 	return l
 }
 
-func TestFirstCaptureWaitsForAPerson(t *testing.T) {
+func TestTheFirstCaptureRecordsTheVersionsAndMerges(t *testing.T) {
 	l := newLab(t)
 	l.capture("--automerge")
-	p := l.last()
-	if p.Head != "ubitofu/review" || p.Merged || !strings.Contains(p.Body, "first capture") {
-		t.Errorf("want an unmerged review pull request: %+v", p)
+	if p := l.last(); !p.Merged || l.notices() != 0 {
+		t.Errorf("want it merged and nobody told: %+v, %d notices", p, l.notices())
 	}
-	if l.show("ubitofu/review", "net/main.tf") != "name = \"two\"\n" || l.show("ubitofu/review", "net/ubitofu.versions.json") == "" {
-		t.Errorf("the capture or the versions are not on the branch")
+	if l.show("main", "net/main.tf") != "name = \"two\"\n" || !strings.Contains(l.show("main", "net/ubitofu.versions.json"), "10.0.1") {
+		t.Error("the capture or the versions are not on main")
 	}
-	if l.show("main", "net/main.tf") != "name = \"one\"\n" {
-		t.Error("main moved")
-	}
-	tip := sh(t, l.origin, "rev-parse", "ubitofu/review")
+	l.info.version = "11.0.0"
+	l.captures("three")
 	l.capture("--automerge")
-	if got := sh(t, l.origin, "rev-parse", "ubitofu/review"); got != tip || len(l.pulls) != 1 || l.notices() != 1 {
+	if p := l.last(); p.Merged || p.Head != "ubitofu/review" || !strings.Contains(p.Body, "controller 10.0.1 is now 11.0.0") {
+		t.Errorf("want the upgrade shown to a person: %+v", p)
+	}
+	tip, told := sh(t, l.origin, "rev-parse", "ubitofu/review"), l.notices()
+	l.capture("--automerge")
+	if got := sh(t, l.origin, "rev-parse", "ubitofu/review"); got != tip || len(l.pulls) != 2 || l.notices() != told {
 		t.Errorf("an unchanged proposal was pushed or told again: %s %s, %d pulls, %d notices", tip, got, len(l.pulls), l.notices())
 	}
 }
@@ -479,14 +481,14 @@ func TestAPersonsCommitsAreNeverOverwritten(t *testing.T) {
 	l := newLab(t)
 	l.capture()
 	person := filepath.Join(t.TempDir(), "person")
-	sh(t, l.work, "clone", "--quiet", "--branch", "ubitofu/review", l.origin, person)
+	sh(t, l.work, "clone", "--quiet", "--branch", "ubitofu/auto", l.origin, person)
 	write(t, filepath.Join(person, "net", "main.tf"), "name = \"fixed by hand\"\n")
 	sh(t, person, "commit", "--quiet", "-am", "resolve")
 	sh(t, person, "push", "--quiet")
-	tip := sh(t, l.origin, "rev-parse", "ubitofu/review")
+	tip := sh(t, l.origin, "rev-parse", "ubitofu/auto")
 	l.captures("three")
 	l.capture()
-	if got := sh(t, l.origin, "rev-parse", "ubitofu/review"); got != tip {
+	if got := sh(t, l.origin, "rev-parse", "ubitofu/auto"); got != tip {
 		t.Errorf("the person's commit was replaced")
 	}
 	if l.notices() != 2 {
@@ -496,7 +498,7 @@ func TestAPersonsCommitsAreNeverOverwritten(t *testing.T) {
 	l.set("edit.sh", "")
 	l.report(nil)
 	l.capture()
-	if got := sh(t, l.origin, "rev-parse", "ubitofu/review"); got != tip || l.last().State != "open" {
+	if got := sh(t, l.origin, "rev-parse", "ubitofu/auto"); got != tip || l.last().State != "open" {
 		t.Errorf("the person's branch was dropped")
 	}
 }
@@ -507,7 +509,7 @@ func TestAProposalUniFiNoLongerBacksIsClosed(t *testing.T) {
 	l.set("edit.sh", "")
 	l.report(nil)
 	l.capture("--allow-delete", "unifi_x.a, unifi_x.b")
-	if l.last().State != "closed" || l.show("ubitofu/review", "net/main.tf") != "" {
+	if l.last().State != "closed" || l.show("ubitofu/auto", "net/main.tf") != "" {
 		t.Errorf("the stale proposal is still there: %+v", l.last())
 	}
 	args, _ := os.ReadFile(filepath.Join(l.ctl, "args"))
