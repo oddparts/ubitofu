@@ -45,15 +45,31 @@ func (c *code) adopt(ctx context.Context, runner *tofu.Runner, editor *edit.Edit
 		})
 	}
 
-	// The labels of these imports are only for this plan; render chooses its own.
+	// The labels of these imports are only for this plan; render chooses its own. A
+	// plan that fails does not say what it imported, so none may be in use.
+	taken := map[string]bool{}
+	for _, change := range plan.Changes {
+		taken[change.Address] = true
+	}
+	for address := range c.m.Resources {
+		taken[address] = true
+	}
+	for _, i := range c.m.Imports {
+		taken[i.To] = true
+	}
 	var imports []tofu.Import
 	of := map[string][2]string{}
-	for i, k := range order {
+	n := 0
+	for _, k := range order {
 		if c.schema[k[0]] == nil {
 			refuse(k[0], k[1], "the provider has no such resource type")
 			continue
 		}
-		address := fmt.Sprintf("%s.ubitofu_new_%d", k[0], i)
+		address := ""
+		for address == "" || taken[address] {
+			address = fmt.Sprintf("%s.ubitofu_new_%d", k[0], n)
+			n++
+		}
 		imports, of[address] = append(imports, tofu.Import{Address: address, ID: k[1]}), k
 	}
 	reads, err := runner.ReadImports(ctx, c.schema, imports)

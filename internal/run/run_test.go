@@ -977,6 +977,22 @@ func TestNewObjects(t *testing.T) {
 	}
 }
 
+// Declared, imported or only in the state, an object with the name of a
+// temporary import would be read in place of the new one.
+func TestTemporaryImportNamesAreUnused(t *testing.T) {
+	const mine = "resource \"unifi_firewall_group\" \"ubitofu_new_0\" {\n  name = \"mine\"\n}\n"
+	s := newSite(t, map[string]string{"main.tf": mine})
+	s.has("unifi_firewall_group.ubitofu_new_0", object{"id": "g1", "name": "mine"})
+	s.has("unifi_firewall_group.ubitofu_new_1", object{"id": "g2", "name": "removed"})
+	s.api.records["rest/firewallgroup"] = append(s.api.records["rest/firewallgroup"], object{"_id": "g3", "name": "new"})
+	s.world.Reads = map[string]object{"g3": {"id": "g3", "name": "new"}}
+	rep := run(t, s.options())
+	added, ok := strings.CutPrefix(s.read("main.tf"), mine)
+	if rep.Err != nil || !ok || !strings.Contains(added, `"g3"`) || !strings.Contains(added, `= "new"`) {
+		t.Errorf("%v\n%s\n%s", rep.Err, human(rep), s.read("main.tf"))
+	}
+}
+
 func TestNoReferenceToADeletedObject(t *testing.T) {
 	const id = "0123456789abcdef01234567"
 	for name, deleted := range map[string]bool{"kept": false, "deleted": true} {
