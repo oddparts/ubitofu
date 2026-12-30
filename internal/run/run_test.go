@@ -993,6 +993,32 @@ func TestTemporaryImportNamesAreUnused(t *testing.T) {
 	}
 }
 
+func TestADeviceIsLookedUpBeforeItIsDeleted(t *testing.T) {
+	for name, tt := range map[string]struct {
+		answer  []object
+		err     error
+		deleted bool
+	}{
+		"the list was cut short":     {answer: []object{{"mac": "aa:bb:cc:00:00:02", "adopted": true}}},
+		"no answer":                  {err: errServer},
+		"unknown to UniFi":           {err: errors.New("api.err.UnknownDevice (400)"), deleted: true},
+		"not found":                  {err: errNotFound, deleted: true},
+		"an empty answer":            {answer: []object{}, deleted: true},
+		"forgotten and waiting only": {answer: []object{{"mac": "aa:bb:cc:00:00:02", "adopted": false}}, deleted: true},
+	} {
+		s := newSite(t, map[string]string{"main.tf": "resource \"unifi_device\" \"a\" {\n  mac = \"aa:bb:cc:00:00:01\"\n}\n" +
+			"resource \"unifi_device\" \"b\" {\n  mac = \"AA:BB:CC:00:00:02\"\n}\n"})
+		s.has("unifi_device.a", object{"id": "d1", "mac": "aa:bb:cc:00:00:01"})
+		s.has("unifi_device.b", object{"id": "d2", "mac": "AA:BB:CC:00:00:02"})
+		s.gone("unifi_device.b")
+		s.api.records["stat/device/aa:bb:cc:00:00:02"], s.api.fail["stat/device/aa:bb:cc:00:00:02"] = tt.answer, tt.err
+		rep := run(t, s.options())
+		if deleted := !strings.Contains(s.read("main.tf"), `"b"`); deleted != tt.deleted || rep.Err != nil {
+			t.Errorf("%s: deleted %t\n%s", name, deleted, human(rep))
+		}
+	}
+}
+
 func TestNoReferenceToADeletedObject(t *testing.T) {
 	const id = "0123456789abcdef01234567"
 	for name, deleted := range map[string]bool{"kept": false, "deleted": true} {

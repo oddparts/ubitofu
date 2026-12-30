@@ -299,6 +299,21 @@ func TestReadServerError(t *testing.T) {
 	}
 }
 
+// A list that says it holds more records than it gives proves nothing missing.
+func TestReadPartOfAList(t *testing.T) {
+	answers := emptySite()
+	answers[v1+"stat/device"] = answer{body: `{"meta":{"rc":"ok","count":2},"data":[{"_id":"d1","mac":"aa:bb:cc:00:00:01"}]}`}
+	answers[v1+"rest/wlanconf"] = answer{body: `{"meta":{"rc":"ok","count":1},"data":[{"_id":"w1","name":"home"}]}`}
+	inv, _, err := read(t, answers, "default", "unifi_device", "unifi_wlan")
+	if err != nil || len(inv.Unread) != 1 || !strings.Contains(inv.Unread["unifi_device"], "1 of 2 records") {
+		t.Errorf("unread %v, %v", inv.Unread, err)
+	}
+	answers[v1+"rest/networkconf"] = answer{body: `{"meta":{"rc":"ok","count":2},"data":[]}`}
+	if _, _, err := read(t, answers, "default"); err == nil {
+		t.Error("read on from half of the networks")
+	}
+}
+
 // Every failure costs the client's retries, so a broken controller gets one.
 func TestReadStopsAtABrokenController(t *testing.T) {
 	answers := emptySite()

@@ -174,6 +174,17 @@ func reconcile(ctx context.Context, opts Options, rep *report.Report) error {
 		Unread: slices.ContainsFunc(types(m), func(typ string) bool { return inv.Unread[typ] != "" }),
 	}
 	input.Objects, input.Unmanaged = objects(code, plan, inv, opts.Config.Site)
+	for i, o := range input.Objects {
+		if o.Type == "unifi_device" && o.Live.Kind() == value.KindNull && o.Listing == merge.NotListed {
+			gone, err := client.DeviceGone(ctx, text(o.Base, "mac"))
+			if err != nil {
+				return err
+			}
+			if !gone {
+				input.Objects[i].Listing = merge.ListingIncomplete
+			}
+		}
+	}
 	if opts.generate {
 		for i, u := range input.Unmanaged {
 			p, _ := policy.For(u.Type)

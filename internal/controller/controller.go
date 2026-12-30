@@ -174,17 +174,17 @@ func (r *reader) read(ctx context.Context, endpoint string, types []policy.Polic
 		if !errors.As(err, &failed) || endpoint == networksEndpoint || ctx.Err() != nil {
 			return err
 		}
-		if r.inv.Unread == nil {
-			r.inv.Unread = map[string]string{}
-		}
-		for _, p := range types {
-			r.inv.Unread[p.Type] = err.Error()
-		}
+		r.unread(types, err)
 		return nil
 	}
 	items, err := decode(endpoint, body)
 	if err != nil {
-		return fmt.Errorf("GET %s: %w", path, err)
+		err = fmt.Errorf("GET %s: %w", path, err)
+		if !errors.Is(err, errPartial) || endpoint == networksEndpoint {
+			return err
+		}
+		r.unread(types, err)
+		return nil
 	}
 	if endpoint == settingsEndpoint {
 		if err := r.addSettings(items); err != nil {
@@ -198,6 +198,43 @@ func (r *reader) read(ctx context.Context, endpoint string, types []policy.Polic
 		}
 	}
 	return nil
+}
+
+// unread notes why types could not be listed.
+func (r *reader) unread(types []policy.Policy, err error) {
+	if r.inv.Unread == nil {
+		r.inv.Unread = map[string]string{}
+	}
+	for _, p := range types {
+		r.inv.Unread[p.Type] = err.Error()
+	}
+}
+
+// DeviceGone asks for one device. The provider finds a device in the same list
+// that Read reads, so a list that lacks one is no second opinion.
+func (c Client) DeviceGone(ctx context.Context, mac string) (bool, error) {
+	r := reader{Client: c}
+	type device struct {
+		Adopted bool `json:"adopted"`
+	}
+	var answer struct {
+		Meta struct {
+			RC string `json:"rc"`
+		} `json:"meta"`
+		Data []device `json:"data"`
+	}
+	path := r.path("stat/device/"+url.PathEscape(strings.ToLower(mac)), "")
+	var body json.RawMessage
+	err := c.API.Do(ctx, http.MethodGet, path, nil, &body)
+	switch {
+	case ctx.Err() != nil:
+		return false, ctx.Err()
+	case err != nil:
+		return c.NotFound != nil && c.NotFound(err) || strings.Contains(err.Error(), "api.err.UnknownDevice"), nil
+	}
+	readable := json.Unmarshal(body, &answer) == nil && answer.Meta.RC == "ok" && answer.Data != nil
+	// A forgotten device that is still plugged in is listed again, to be adopted.
+	return readable && !slices.ContainsFunc(answer.Data, func(d device) bool { return d.Adopted }), nil
 }
 
 // readExtra lists one Extra endpoint. It fails only when ctx is done.
@@ -224,6 +261,8 @@ func (r *reader) readExtra(ctx context.Context, endpoint string) error {
 	return nil
 }
 
+var errPartial = errors.New("the answer is only a part of the list")
+
 // decode returns the records of an answer. Do accepts any 200, and an answer
 // taken for an empty list would read as every object deleted.
 func decode(endpoint string, body []byte) ([]json.RawMessage, error) {
@@ -246,12 +285,16 @@ func decode(endpoint string, body []byte) ([]json.RawMessage, error) {
 	default:
 		var envelope struct {
 			Meta struct {
-				RC string `json:"rc"`
+				RC    string `json:"rc"`
+				Count int    `json:"count"` // of all records, where it is given
 			} `json:"meta"`
 			Data []json.RawMessage `json:"data"`
 		}
 		if json.Unmarshal(body, &envelope) != nil || envelope.Meta.RC != "ok" || envelope.Data == nil {
 			return nil, errors.New("the answer is not a successful list")
+		}
+		if envelope.Meta.Count > len(envelope.Data) {
+			return nil, fmt.Errorf("%w: %d of %d records", errPartial, len(envelope.Data), envelope.Meta.Count)
 		}
 		items = envelope.Data
 	}
