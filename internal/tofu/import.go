@@ -63,7 +63,7 @@ func (r *Runner) ReadImports(ctx context.Context, schema Schema, imports []Impor
 			}
 			var failed *planFailed
 			if errors.As(err, &failed) {
-				others = unexcused(schema, group, failed.diags)
+				others = unexcused(schema, group, plan, failed.diags)
 			}
 			// Secrets tofu left out of its own config are no refusal: the code
 			// will read them from variables, and the object was read in full.
@@ -117,40 +117,92 @@ func readAll(plan Plan, group []Import) bool {
 
 var (
 	missingAttribute = regexp.MustCompile(`for the (\S+) attribute as`)
+	oneOfAttributes  = regexp.MustCompile(`^At least one attribute out of \[(.+)\] must be specified$`)
 	elementIndex     = regexp.MustCompile(`\[(?:[^\[\]]|\[[^\[\]]*\])*\]`)
 )
 
-// unexcused returns the errors that are more than a required secret missing
-// from the config tofu generated for an import.
-func unexcused(schema Schema, group []Import, diags []diagnostic) []diagnostic {
+// unexcused returns the errors that are more than a secret missing from the
+// config tofu generated for an import.
+func unexcused(schema Schema, group []Import, plan Plan, diags []diagnostic) []diagnostic {
 	return slices.DeleteFunc(slices.Clone(diags), func(d diagnostic) bool {
+		if !slices.ContainsFunc(group, func(i Import) bool { return i.Address == d.Address }) {
+			return false
+		}
 		typ, _, _ := strings.Cut(d.Address, ".")
-		path := missingAttribute.FindStringSubmatch(d.Detail)
-		return d.Summary == "Missing Configuration for Required Attribute" && path != nil &&
-			slices.ContainsFunc(group, func(i Import) bool { return i.Address == d.Address }) &&
-			requiredSecret(schema[typ], strings.Split(elementIndex.ReplaceAllString(path[1], ""), "."))
+		switch d.Summary {
+		case "Missing Configuration for Required Attribute":
+			path := missingAttribute.FindStringSubmatch(d.Detail)
+			if path == nil {
+				return false
+			}
+			a := attribute(schema[typ], attributePath(path[1]))
+			return a != nil && a.Required && a.Sensitive
+		case "Invalid Attribute Combination":
+			return oneOfSecrets(schema[typ], plan, d)
+		}
+		return false
 	})
 }
 
-func requiredSecret(block *tfjson.SchemaBlock, path []string) bool {
-	if block == nil {
+// oneOfSecrets reports a "one of these" rule over secrets alone, one of which
+// the live object holds, so that the code can ask for it.
+func oneOfSecrets(block *tfjson.SchemaBlock, plan Plan, d diagnostic) bool {
+	list := oneOfAttributes.FindStringSubmatch(d.Detail)
+	if list == nil {
 		return false
+	}
+	held := false
+	for _, expression := range strings.Split(elementIndex.ReplaceAllString(list[1], ""), ",") {
+		path := attributePath(expression)
+		a := attribute(block, path)
+		if a == nil || !a.Sensitive && !a.WriteOnly {
+			return false
+		}
+		held = held || slices.ContainsFunc(plan.Changes, func(c Change) bool {
+			v := c.Live
+			for _, name := range path {
+				v = v.Members()[name]
+			}
+			return c.Address == d.Address && v.Kind() == value.KindSecret
+		})
+	}
+	return held
+}
+
+// attributePath splits a path as a diagnostic spells it, where "<" steps back
+// to the parent, and drops element indexes.
+func attributePath(expression string) []string {
+	var path []string
+	for _, name := range strings.Split(elementIndex.ReplaceAllString(expression, ""), ".") {
+		if name == "<" && len(path) > 0 {
+			path = path[:len(path)-1]
+			continue
+		}
+		path = append(path, name)
+	}
+	return path
+}
+
+// attribute is the schema of the attribute at path, nil if there is none.
+func attribute(block *tfjson.SchemaBlock, path []string) *tfjson.SchemaAttribute {
+	if block == nil {
+		return nil
 	}
 	attributes, blocks := block.Attributes, block.NestedBlocks
 	for i, name := range path {
 		a := attributes[name]
 		switch {
 		case a != nil && i == len(path)-1:
-			return a.Required && a.Sensitive
+			return a
 		case a != nil && a.AttributeNestedType != nil:
 			attributes, blocks = a.AttributeNestedType.Attributes, nil
 		case blocks[name] != nil && blocks[name].Block != nil:
 			attributes, blocks = blocks[name].Block.Attributes, blocks[name].Block.NestedBlocks
 		default:
-			return false
+			return nil
 		}
 	}
-	return false
+	return nil
 }
 
 func (r *Runner) planImports(ctx context.Context, schema Schema, imports []Import) (Plan, error) {

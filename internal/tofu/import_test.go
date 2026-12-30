@@ -32,7 +32,14 @@ var fakeErrors = map[string][][2]string{
 	"both":     {{missing, "l2tp.pre_shared_key"}, {invalid, ""}},
 	"notsaved": {{missing, "name"}},
 	"nowhere":  {{"Error Listing AP Groups", ""}},
+	"onekey":   {{invalid, oneKey}},
+	"nokey":    {{invalid, oneKey}},
+	"onename":  {{invalid, "At least one attribute out of [wireguard.private_key,wireguard.interface] must be specified"}},
+	"twokeys":  {{invalid, "These attributes cannot be configured together: [wireguard.private_key,wireguard.private_key_wo]"}},
 }
+
+// oneKey is how the provider framework spells the paths of such a rule.
+const oneKey = "At least one attribute out of [wireguard.private_key.<.private_key,wireguard.private_key.<.private_key_wo,wireguard.private_key] must be specified"
 
 var importTo = regexp.MustCompile(`to\s*=\s*(\S+)`)
 
@@ -53,9 +60,12 @@ func fakeImports(args []string) int {
 				if name == "nowhere" {
 					address = ""
 				}
+				detail := e[1]
+				if e[0] == missing {
+					detail = "Must set a configuration value for the " + e[1] + " attribute as the provider has marked it as required."
+				}
 				line, _ := json.Marshal(map[string]any{"diagnostic": map[string]string{
-					"severity": "error", "summary": e[0], "address": address,
-					"detail": "Must set a configuration value for the " + e[1] + " attribute as the provider has marked it as required.",
+					"severity": "error", "summary": e[0], "address": address, "detail": detail,
 				}})
 				fmt.Println(string(line))
 			}
@@ -81,6 +91,12 @@ func fakeImports(args []string) int {
 				object["l2tp"] = map[string]any{"pre_shared_key": "live-secret"}
 			case "unifi_radius_profile":
 				object["auth_server"] = []any{map[string]any{"secret": "live-secret"}}
+			case "unifi_vpn_client":
+				wireguard := map[string]any{"interface": "wan"}
+				if name != "nokey" {
+					wireguard["private_key"] = "live-secret"
+				}
+				object["wireguard"] = wireguard
 			}
 			changes = append(changes, map[string]any{
 				"address": address, "mode": "managed", "type": typ, "name": name,
@@ -93,8 +109,8 @@ func fakeImports(args []string) int {
 	return 0
 }
 
-// A required secret is null in the config tofu generates for an import, which
-// fails the plan although the object was read.
+// A secret the provider insists on is null in the config tofu generates for an
+// import, which fails the plan although the object was read.
 func TestReadImportsRequiredSecret(t *testing.T) {
 	name := &tfjson.SchemaAttribute{AttributeType: cty.String, Required: true}
 	secret := &tfjson.SchemaAttribute{AttributeType: cty.String, Required: true, Sensitive: true}
@@ -105,6 +121,17 @@ func TestReadImportsRequiredSecret(t *testing.T) {
 			AttributeNestedType: &tfjson.SchemaNestedAttributeType{
 				NestingMode: tfjson.SchemaNestingModeSingle,
 				Attributes:  map[string]*tfjson.SchemaAttribute{"pre_shared_key": secret},
+			},
+		}}},
+		"unifi_vpn_client": {Attributes: map[string]*tfjson.SchemaAttribute{"name": name, "wireguard": {
+			Required: true,
+			AttributeNestedType: &tfjson.SchemaNestedAttributeType{
+				NestingMode: tfjson.SchemaNestingModeSingle,
+				Attributes: map[string]*tfjson.SchemaAttribute{
+					"interface":      {AttributeType: cty.String, Optional: true},
+					"private_key":    {AttributeType: cty.String, Optional: true, Sensitive: true},
+					"private_key_wo": {AttributeType: cty.String, Optional: true, Sensitive: true, WriteOnly: true},
+				},
 			},
 		}}},
 		"unifi_radius_profile": {
@@ -120,11 +147,17 @@ func TestReadImportsRequiredSecret(t *testing.T) {
 		"unifi_vpn_server.nested": func(v value.Value) value.Value {
 			return v.Members()["l2tp"].Members()["pre_shared_key"]
 		},
+		"unifi_vpn_client.onekey": func(v value.Value) value.Value {
+			return v.Members()["wireguard"].Members()["private_key"]
+		},
 		"unifi_radius_profile.block": func(v value.Value) value.Value {
 			return v.Members()["auth_server"].Elements()[0].Members()["secret"]
 		},
 	}
 	refused := map[string]string{
+		"unifi_vpn_client.nokey":     invalid,
+		"unifi_vpn_client.onename":   invalid,
+		"unifi_vpn_client.twokeys":   invalid,
 		"unifi_vpn_server.both":      invalid,
 		"unifi_radius_user.notsaved": missing,
 		"unifi_radius_user.nowhere":  "Error Listing AP Groups",

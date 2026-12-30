@@ -4,6 +4,8 @@
 package livetest
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -342,8 +344,7 @@ func TestMissingSecretThenApply(t *testing.T) {
 	radiusServer := func(port int, secret string) []object {
 		return []object{{"ip": "192.0.2.10", "port": port, "x_secret": secret}}
 	}
-	// One case per attribute the provider requires and marks sensitive. A VPN
-	// client is missing: ubitofu cannot take one without its optional private key.
+	// One case per type whose secret the provider will not do without.
 	for _, c := range []struct {
 		typ, collection string
 		body            func(s site, secret string) object
@@ -372,6 +373,15 @@ func TestMissingSecretThenApply(t *testing.T) {
 				"radiusprofile_id": s.first("rest/radiusprofile", nil), "x_ipsec_pre_shared_key": secret,
 			}
 		}, func(o object) any { return o["x_ipsec_pre_shared_key"] }},
+		{"unifi_vpn_client", "rest/networkconf", func(_ site, secret string) object {
+			return object{
+				"name": "alpha-wireguard", "purpose": "vpn-client", "vpn_type": "wireguard-client", "enabled": true,
+				"ip_subnet": "10.99.231.2/24", "wireguard_interface": "wan", "x_wireguard_private_key": secret,
+				"wireguard_client_mode": "manual", "wireguard_client_peer_ip": "192.0.2.20",
+				"wireguard_client_peer_port": 51820, "wireguard_client_peer_public_key": wireguardKey("peer"),
+				"dhcpd_dns_1": "192.0.2.53",
+			}
+		}, func(o object) any { return o["x_wireguard_private_key"] }},
 		{"unifi_wlan", wlans.collection, func(s site, secret string) object {
 			o := wlans.create(s, "alpha-ppsk", 1)
 			o["private_preshared_keys_enabled"] = true
@@ -382,6 +392,9 @@ func TestMissingSecretThenApply(t *testing.T) {
 		t.Run(c.typ, func(t *testing.T) {
 			g := newGroups(t, 2)
 			secret := passphrase("alpha-" + kebab(kind{typ: c.typ}))
+			if c.typ == "unifi_vpn_client" {
+				secret = wireguardKey(secret)
+			}
 			id := idOf(g.ui.create(t, c.collection, c.body(site{t, g.ui}, secret)))
 			before := c.stored(g.ui.get(t, c.collection, id))
 			g.s.Secrets["alpha"] = secret
@@ -412,6 +425,14 @@ func TestMissingSecretThenApply(t *testing.T) {
 			g.s.Clean("after supplying the secret", g.noise)
 		})
 	}
+}
+
+// wireguardKey is a key in WireGuard's form, the same for the same name.
+func wireguardKey(name string) string {
+	sum := sha256.Sum256([]byte(name))
+	key := base64.StdEncoding.EncodeToString(sum[:])
+	mask(key)
+	return key
 }
 
 // field is one member of the first object in a list.
