@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -100,6 +101,9 @@ func run(ctx context.Context, args []string, getenv func(string) string, o optio
 	return errors.New(usage)
 }
 
+// OpenTofu's TF_VAR_ names are often lower case.
+var variable = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
 // setEnvironment exports KEY=value lines and masks each value in the job log.
 func setEnvironment(lines string, out io.Writer) error {
 	scanner := bufio.NewScanner(strings.NewReader(lines))
@@ -109,7 +113,7 @@ func setEnvironment(lines string, out io.Writer) error {
 			continue
 		}
 		name, value, ok := strings.Cut(line, "=")
-		if !ok || !config.IsEnvName(name) {
+		if !ok || !variable.MatchString(name) {
 			// The line may be a secret, so only its number is said.
 			return fmt.Errorf("env line %d is not NAME=value", n)
 		}

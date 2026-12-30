@@ -485,6 +485,10 @@ func TestEnvironment(t *testing.T) {
 	if err := setEnvironment("# comment\n\nA_KEY=v=1\n", &out); err != nil || os.Getenv("A_KEY") != "v=1" || out.String() != "::add-mask::v=1\n" {
 		t.Errorf("%v %q %q", err, os.Getenv("A_KEY"), out.String())
 	}
+	t.Setenv("TF_VAR_unifi_key", "")
+	if err := setEnvironment("TF_VAR_unifi_key=v", io.Discard); err != nil || os.Getenv("TF_VAR_unifi_key") != "v" {
+		t.Errorf("a lower-case variable was refused: %v", err)
+	}
 	if err := setEnvironment("hunter2", io.Discard); err == nil || strings.Contains(err.Error(), "hunter2") {
 		t.Errorf("want an error that repeats nothing: %v", err)
 	}
