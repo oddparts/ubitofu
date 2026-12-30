@@ -166,6 +166,9 @@ If Docker itself runs in a container, lift that container's process limit
 line needs up to 2800: the Network application then dies and every request gets
 HTTP 502.
 
+`UNIFI_LIVE_IMAGE` tests another controller image, such as an early release built
+locally.
+
 To test unreleased changes together, point `UNIFI_LIVE_PROVIDER_DIR` at a
 checkout of terraform-provider-unifi, and `UNIFI_LIVE_SDK_DIR` at one of go-unifi
 to build both the provider and ubitofu against it. The provider gets the version

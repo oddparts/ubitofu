@@ -73,7 +73,8 @@ func setup(m *testing.M) (int, error) {
 	if err := json.Unmarshal(images, &tested); err != nil {
 		return 0, err
 	}
-	if l.opts.Image = tested.Controllers[lineName]; l.opts.Image == "" {
+	// UNIFI_LIVE_IMAGE is an image to test instead, such as an early release built locally.
+	if l.opts.Image = envOr("UNIFI_LIVE_IMAGE", tested.Controllers[lineName]); l.opts.Image == "" {
 		return 0, errors.New("compat.json has no image for line " + lineName)
 	}
 	if err := checkoutDirs(); err != nil {
