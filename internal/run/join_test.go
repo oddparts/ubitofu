@@ -48,6 +48,7 @@ func TestListing(t *testing.T) {
 		{"unifi_radius_user", obj(nil), merge.ListingIncomplete},
 		{"unifi_radius_user", value.Null(), merge.ListingIncomplete},
 		{"unifi_device", obj(map[string]string{"mac": "AA:BB"}), merge.Listed},
+		{"unifi_device", obj(map[string]string{"mac": "AA-BB"}), merge.Listed},
 		{"unifi_wlan", obj(map[string]string{"id": "w1"}), merge.ListingIncomplete},
 		{"unifi_wireguard_peer", obj(map[string]string{"network_id": "n1", "id": "p1"}), merge.Listed},
 		{"unifi_wireguard_peer", obj(map[string]string{"id": "p1"}), merge.ListingIncomplete},
@@ -74,6 +75,27 @@ func TestUnknownTypeIsNotListed(t *testing.T) {
 	got, _ := objects(c, plan, controller.Inventory{}, "default")
 	if len(got) != 2 || got[0].Listing != merge.ListingIncomplete || got[0].AskOnDelete || !got[1].AskOnDelete {
 		t.Errorf("%+v", got)
+	}
+}
+
+// UniFi keeps a record of every client it has seen, also without a fixed IP.
+func TestACreateOfAClientUniFiKnows(t *testing.T) {
+	inv := controller.Inventory{Records: []controller.Record{{Endpoint: "rest/user", ImportID: "00:00:5e:00:53:01"}}}
+	for name, tt := range map[string]struct {
+		mac    value.Value
+		exists bool
+	}{
+		"known":   {value.FromCty(cty.StringVal("00-00-5E-00-53-01")), true},
+		"new":     {value.FromCty(cty.StringVal("00:00:5e:00:53:02")), false},
+		"not yet": {value.Unknown(), true},
+	} {
+		plan := tofu.Plan{Changes: []tofu.Change{{
+			Address: "unifi_client.a", Type: "unifi_client", Base: value.Null(), Live: value.Null(),
+			Desired: value.Object(map[string]value.Value{"mac": tt.mac}),
+		}}}
+		if got, _ := objects(newCode(emptyModule(t), nil, plan), plan, inv, "default"); got[0].Exists != tt.exists {
+			t.Errorf("%s: %+v", name, got)
+		}
 	}
 }
 

@@ -486,6 +486,13 @@ func TestIncompleteListsHoldDeletions(t *testing.T) {
 	check(t, "held as a batch", got.Held, "unifi_a.0", "unifi_a.1", "unifi_a.2")
 }
 
+func TestACreateOfWhatUniFiHasNeedsAPerson(t *testing.T) {
+	o := object(null, name("a"), null)
+	check(t, "new", lines(Decide(Input{Objects: []Object{o}})), "info pending_create")
+	o.Exists = true
+	check(t, "known", lines(Decide(Input{Objects: []Object{o}})), "attention create_of_existing_object")
+}
+
 func TestChangedID(t *testing.T) {
 	gone := func(address, key string) Object {
 		o := object(name("a"), name("a"), null)

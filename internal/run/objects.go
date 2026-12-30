@@ -48,6 +48,10 @@ func objects(c *code, plan tofu.Plan, inv controller.Inventory, site string) ([]
 				}
 			}
 			o.Listing = listing(p, inv, now, site)
+			// The provider's create takes over the record UniFi keeps of a client it has seen.
+			if now.Kind() == value.KindNull && p.ImportID == "{mac}" {
+				o.Exists = listing(p, inv, change.Desired, site) != merge.NotListed
+			}
 		}
 		managed = append(managed, o)
 	}
@@ -131,10 +135,10 @@ func importID(p policy.Policy, object value.Value, site string) string {
 	return text(object, "id")
 }
 
-// fold makes ids comparable: a hand-written MAC may be in capitals.
+// fold makes ids comparable: a hand-written MAC may have capitals and dashes.
 func fold(p policy.Policy, id string) string {
 	if p.ImportID == "{mac}" {
-		return strings.ToLower(id)
+		return strings.ToLower(strings.ReplaceAll(id, "-", ":"))
 	}
 	return id
 }

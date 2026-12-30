@@ -53,6 +53,10 @@ var words = map[string]wording{
 		blocking, "The code declares a device UniFi does not have. A device cannot be created, only adopted.",
 		"Adopt the device in UniFi, or remove its block from the code, then run again.",
 	},
+	merge.ExistingCreate: {
+		blocking, "UniFi may already know this client, and creating it would overwrite UniFi's settings for it.",
+		"Add an import block with the client's MAC address as its id, then run again.",
+	},
 	merge.IDChanged: {
 		blocking, "UniFi now holds this object under a new id, so nothing was deleted or added.",
 		"Fix the import id by hand: run tofu state rm on the address, put the new id in its import block, then run again.",

@@ -42,6 +42,7 @@ const (
 	PendingDelete     = "pending_delete"
 	DeleteConflict    = "delete_modify_conflict"
 	ForbiddenCreate   = "forbidden_device_create"
+	ExistingCreate    = "create_of_existing_object"
 	IDChanged         = "controller_id_changed"
 	IDChangeAmbiguous = "controller_id_change_ambiguous"
 	Deleted           = "controller_resource_deleted"
@@ -78,6 +79,8 @@ type Object struct {
 	NoCreate    bool              // tofu must not create the type
 	Keys        map[string]string // block or set attribute, without selectors, to its element key
 	Omitted     map[string]bool   // settings the code does not write, including all below them
+	Unresolved  map[string]bool   // lists without an element key that hold a configured value only an apply gives
+	Exists      bool              // UniFi has, or may have, the object a pending create would take over
 	Ignored     map[string]bool   // settings in ignore_changes; "" is all
 }
 
@@ -173,9 +176,12 @@ func Decide(in Input) Result {
 				say(Info, PendingDelete)
 			}
 		case gone && !inState:
-			if o.NoCreate {
+			switch {
+			case o.NoCreate:
 				say(Attention, ForbiddenCreate)
-			} else {
+			case o.Exists:
+				say(Attention, ExistingCreate)
+			default:
 				say(Info, PendingCreate)
 			}
 		case gone && o.Listing != NotListed:
