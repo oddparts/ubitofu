@@ -7,6 +7,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -35,6 +36,7 @@ type options struct {
 	// Statuses the proposal's commit needs before it is merged.
 	requireStatus []string
 	outcome       string
+	plan          string
 	minUptime     time.Duration
 	notify        string
 	ubitofu       string
@@ -82,6 +84,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, o optio
 		o.requireStatus = append(o.requireStatus, name)
 		return nil
 	})
+	flags.StringVar(&o.plan, "plan", "", "gate: the saved plan `file` about to be applied, which must still fit UniFi")
 	flags.StringVar(&o.outcome, "outcome", "", "applied: the apply's `result`, success or failure")
 	flags.StringVar(&o.notify, "notify", "", "shell `command` to run when a person is needed")
 	flags.DurationVar(&o.minUptime, "min-uptime", time.Hour, "a controller up for less than this has just restarted")
@@ -149,18 +152,48 @@ func setEnvironment(lines string, masks io.Writer) (names []string, err error) {
 	return names, scanner.Err()
 }
 
-// gate refuses an apply while UniFi holds anything the code does not.
+// gate refuses an apply while UniFi holds anything the code does not. When it lets
+// one through, captures wait for a person until applied confirms that apply.
 func gate(ctx context.Context, o options) error {
-	cfg, err := config.Load(o.config, os.LookupEnv)
+	l, err := open(ctx, o)
 	if err != nil {
-		return fmt.Errorf("config: %w", err)
-	}
-	if _, err := tofu(ctx, cfg.Workdir, "init", "-input=false", "-no-color", "-lockfile=readonly"); err != nil {
 		return fmt.Errorf("do not apply: %w", err)
 	}
-	cmd := exec.CommandContext(ctx, o.ubitofu, "reconcile", "--config", o.config, "--dry-run", "--detailed-exitcode")
-	cmd.Stdout, cmd.Stderr = o.stdout, os.Stderr
-	err = cmd.Run()
+	head, err := l.repo.git(ctx, nil, "rev-parse", "HEAD")
+	if err != nil {
+		return fmt.Errorf("do not apply: %w", err)
+	}
+	tip, err := l.repo.remote(ctx, l.base)
+	if err != nil {
+		return fmt.Errorf("do not apply: %w", err)
+	}
+	// Older code may lack a capture, and looks like a change back.
+	if tip != head {
+		return fmt.Errorf("do not apply: this is commit %.12s, and %s is now at %.12s; deploy that one", head, l.base, cmp.Or(tip, "nothing"))
+	}
+	if err := l.inStep(ctx, o.plan); err != nil {
+		return err
+	}
+	if err := l.repo.mark(ctx, l.branch("apply-failed"), "an apply was let through and has not been confirmed"+untilApplied); err != nil {
+		return fmt.Errorf("do not apply: cannot record that an apply starts: %w", err)
+	}
+	return nil
+}
+
+// inStep checks that an apply, of the saved plan if one is given, undoes nothing
+// in UniFi.
+func (l loop) inStep(ctx context.Context, plan string) error {
+	args := []string{"reconcile", "--config", l.config, "--dry-run", "--detailed-exitcode"}
+	if plan == "" {
+		if _, err := tofu(ctx, l.cfg.Workdir, "init", "-input=false", "-no-color", "-lockfile=readonly"); err != nil {
+			return fmt.Errorf("do not apply: %w", err)
+		}
+	} else {
+		args = append(args, "--plan", plan) // made here, so the providers are too
+	}
+	cmd := exec.CommandContext(ctx, l.ubitofu, args...)
+	cmd.Stdout, cmd.Stderr = l.stdout, os.Stderr
+	err := cmd.Run()
 	var exit *exec.ExitError
 	switch {
 	case err == nil:

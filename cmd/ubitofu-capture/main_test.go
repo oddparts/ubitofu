@@ -243,6 +243,11 @@ func (l *lab) show(branch, file string) string {
 	return string(out)
 }
 
+// marked says whether origin records an apply that is not confirmed.
+func (l *lab) marked() bool {
+	return sh(l.t, l.origin, "for-each-ref", "refs/heads/ubitofu/apply-failed") != ""
+}
+
 func (l *lab) notices() int {
 	data, _ := os.ReadFile(filepath.Join(l.ctl, "notified"))
 	return strings.Count(string(data), "UniFi")
@@ -462,6 +467,58 @@ func TestAProposalUniFiNoLongerBacksIsClosed(t *testing.T) {
 	args, _ := os.ReadFile(filepath.Join(l.ctl, "args"))
 	if !strings.Contains(string(args), "--allow-delete unifi_x.a --allow-delete unifi_x.b") {
 		t.Errorf("the release was not passed on: %s", args)
+	}
+}
+
+func TestGateRefusesOldCode(t *testing.T) {
+	l := newLab(t)
+	old := sh(t, l.work, "rev-parse", "HEAD")
+	write(t, filepath.Join(l.work, "net", "main.tf"), "name = \"captured\"\n")
+	sh(t, l.work, "commit", "--quiet", "-am", "capture")
+	sh(t, l.work, "push", "--quiet", "origin", "main")
+	sh(t, l.work, "reset", "--quiet", "--hard", old)
+	o := options{stdout: &l.out, prefix: "ubitofu", base: "main", ubitofu: "ubitofu", config: filepath.Join(l.work, "net", "ubitofu.toml")}
+	if err := gate(t.Context(), o); err == nil || !strings.Contains(err.Error(), "main is now at") {
+		t.Errorf("code without a merged capture passed: %v", err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(l.ctl, "args")); len(got) != 0 {
+		t.Errorf("UniFi was read for a stale commit: %s", got)
+	}
+}
+
+// If the job dies during the apply, nothing else says that it was cut short.
+func TestAPassingGateHoldsCapturesUntilTheApplyIsConfirmed(t *testing.T) {
+	l := accepted(t)
+	l.set("dry", "4")
+	if err := l.run("gate"); err == nil || l.marked() {
+		t.Errorf("a refused gate marked an apply: %v", err)
+	}
+	l.set("dry", "0")
+	saved := filepath.Join(l.ctl, "saved")
+	if err := l.run("gate", "--plan", saved); err != nil || !l.marked() {
+		t.Fatalf("no apply was marked: %v", err)
+	}
+	if args, _ := os.ReadFile(filepath.Join(l.ctl, "args")); !strings.Contains(string(args), "--dry-run --detailed-exitcode --plan "+saved) {
+		t.Errorf("the saved plan was not checked: %s", args)
+	}
+	l.capture("--automerge")
+	if p := l.last(); p.Merged || !strings.Contains(p.Body, "has not been confirmed") {
+		t.Errorf("merged during an apply: %+v", p)
+	}
+	if err := l.run("applied", "--outcome", "success"); err != nil || l.marked() {
+		t.Fatalf("still marked after a good apply: %v", err)
+	}
+	l.capture("--automerge")
+	if p := l.last(); !p.Merged {
+		t.Errorf("still held after a good apply: %+v\n%s", p, p.Body)
+	}
+}
+
+func TestGateRefusesWhenItCannotMarkTheApply(t *testing.T) {
+	l := newLab(t)
+	write(t, filepath.Join(l.origin, "hooks", "pre-receive"), "#!/bin/sh\nexit 1\n")
+	if err := l.run("gate"); err == nil || !strings.Contains(err.Error(), "cannot record") {
+		t.Errorf("passed: %v", err)
 	}
 }
 

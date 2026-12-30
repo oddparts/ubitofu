@@ -98,7 +98,7 @@ tofu init -no-color >/dev/null; tofu apply -auto-approve -no-color | tail -1; gi
 cap applied --outcome success; want "applied agrees" '[ $rc = 0 ]'; sync
 id=$(ui GET rest/networkconf | jq -r '.data[]|select(.name=="Lab")|._id'); ui DELETE rest/networkconf/$id | jq -c .meta
 cap capture; want "deletion merged" '! main 192.0.2.1'; pulls open; sync
-tofu apply -auto-approve -no-color | tail -1; cap gate; want "gate passes after the deletion" '[ $rc = 0 ]'; sync
+tofu apply -auto-approve -no-color | tail -1; cap gate; want "gate passes after the deletion" '[ $rc = 0 ]'; cap applied --outcome success; sync
 say "4 code and UI change different things"
 grep -n 'Landing' *.tf; sed -i 's/"Landing"/"Attic"/' *.tf; git commit -qam 'rename in code'; person push -q origin main
 rename $SW Closet; cap capture; want "UI edit merged beside the code edit" 'main Closet && main Attic'; sync

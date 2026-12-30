@@ -65,7 +65,9 @@ On Forgejo, name the workflow by URL and give the job no `runs-on`:
 
 The deploy workflow takes the same `concurrency` group, asks before it applies
 and reports afterwards. `gate` fails while UniFi holds a change the code does
-not, or anything that needs you.
+not, or anything that needs you. It also fails when the commit being deployed is
+no longer the tip of the base branch, because older code may lack a capture that
+has merged since.
 
 ```yaml
 concurrency:
@@ -83,18 +85,38 @@ jobs:
     secrets: inherit
   apply:
     needs: gate
-    # your own job that runs tofu apply
+    # your own job that runs tofu apply; see below
   applied:
-    needs: apply
-    if: always() && needs.apply.result != 'skipped'
+    needs: [gate, apply]
+    if: always() && needs.gate.result == 'success'
     uses: oddparts/ubitofu/.github/workflows/capture.yml@COMMIT
     with:
       mode: applied
-      apply-outcome: ${{ needs.apply.result == 'success' && 'success' || 'failure' }}
+      apply-outcome: ${{ contains('success skipped', needs.apply.result) && 'success' || 'failure' }}
       ubitofu-ref: COMMIT
       directory: network
     secrets: inherit
 ```
+
+UniFi can change again between the gate and the apply, for example while the
+plan waits for approval. If your job applies a saved plan, check that file right
+before it is used. The token needs to push to the repository:
+
+```sh
+tofu plan -out=tfplan
+# approval, or anything else that takes time
+UBITOFU_TOKEN=... ubitofu-capture gate --plan tfplan
+tofu apply tfplan
+```
+
+This refuses when an object the plan changes is no longer as the plan found it.
+A change made in the seconds between this check and the write is still lost. A
+refusal here counts as a failed apply, so the capture that follows waits for you.
+
+A gate that passes pushes the branch `ubitofu/apply-failed`, so captures wait
+for you until `applied` reports success and UniFi agrees with the code. That way
+a job that dies during its apply is noticed. Always run `applied` after a gate
+that passed. The gate refuses if it cannot push.
 
 Do not run `tofu apply -refresh-only` or `tofu refresh` on the module. It puts a
 UniFi change that is not captured yet into the state, where it looks like the

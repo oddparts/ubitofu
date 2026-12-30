@@ -496,6 +496,8 @@ func notify(ctx context.Context, o options, title, message, url string) error {
 	return nil
 }
 
+const untilApplied = "; a person checks each capture until an apply succeeds"
+
 // applied reads UniFi back after an apply. A failed apply, or one that did not
 // stick, sends every capture to a person until one succeeds.
 func applied(ctx context.Context, o options) error {
@@ -510,12 +512,12 @@ func applied(ctx context.Context, o options) error {
 	why := "the last apply failed"
 	var check error
 	if o.outcome == "success" {
-		if check = gate(ctx, o); check == nil {
+		if check = l.inStep(ctx, ""); check == nil {
 			return l.repo.mark(ctx, marker, "")
 		}
 		why = "the last apply did not stick"
 	}
-	err = errors.Join(l.repo.mark(ctx, marker, why+"; a person checks each capture until an apply succeeds"),
+	err = errors.Join(l.repo.mark(ctx, marker, why+untilApplied),
 		notify(ctx, o, "UniFi apply needs you", why, o.runURL))
 	return errors.Join(err, check)
 }
