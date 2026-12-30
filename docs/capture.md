@@ -95,6 +95,11 @@ jobs:
     secrets: inherit
 ```
 
+Do not run `tofu apply -refresh-only` or `tofu refresh` on the module. It puts a
+UniFi change that is not captured yet into the state, where it looks like the
+old value of a change you made in the code, and the next apply undoes it. Plan
+with the default refresh instead, which keeps nothing.
+
 The lock is only as good as the forge's concurrency groups. GitHub keeps one
 waiting run per group and cancels an older one; add `queue: max` under
 `concurrency` so that a capture cannot cancel a waiting deploy. Forgejo

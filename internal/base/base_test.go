@@ -109,6 +109,36 @@ func TestEncoding(t *testing.T) {
 	}
 }
 
+func TestAdopted(t *testing.T) {
+	f := &File{}
+	f.Record("a.b", "name", NotInState, str("x"))
+	f.Record("a.b", "note", NotInState, value.Null()) // implied, so not written
+	f.Adopt("a.b", []string{"servers", "id"})
+	first := encode(t, f)
+	loaded, err := Load(write(t, first))
+	if err != nil || encode(t, loaded) != first || strings.Contains(first, "was") || strings.Contains(first, "note") {
+		t.Fatalf("%v\n%s", err, first)
+	}
+	for path, want := range map[string]bool{"note": true, "id": false, "servers[0]": false, "servers_v6": true} {
+		if got := loaded.Absent("a.b", path); got != want {
+			t.Errorf("%s: absent %t", path, got)
+		}
+	}
+	if loaded.Absent("a.c", "note") {
+		t.Error("a hand-written import says nothing of what UniFi lacked")
+	}
+	// A setting that UniFi clears after the adoption is no longer the captured one.
+	loaded.Record("a.b", "name", NotInState, value.Null())
+	if from, _ := loaded.Base("a.b", "name", value.Unknown(), NotInState, str("y")); !loaded.Absent("a.b", "name") || !value.Equal(from, NotInState) {
+		t.Errorf("base %v", from)
+	}
+	// An import that was applied is over, whatever state holds.
+	f.PruneAdopted(func(string) bool { return false })
+	if f.Absent("a.b", "note") {
+		t.Error("kept")
+	}
+}
+
 func TestLoad(t *testing.T) {
 	f, err := Load(filepath.Join(t.TempDir(), Name))
 	if err != nil {
@@ -176,11 +206,18 @@ func TestUnknownStateIsNotApplied(t *testing.T) {
 	if !value.Equal(got, str("B")) || conflict {
 		t.Errorf("got %v, %v", got, conflict)
 	}
-	f.Prune(func(string, string) value.Value { return value.Unknown() })
+	values := func(code, state value.Value) func(string, string) (value.Value, value.Value, bool) {
+		return func(string, string) (value.Value, value.Value, bool) { return code, state, true }
+	}
+	f.Prune(values(str("B"), value.Unknown()))
 	if len(f.entries) != 1 {
 		t.Error("pruned on unknown state")
 	}
-	f.Prune(func(string, string) value.Value { return str("B") })
+	f.Prune(values(str("B"), str("C")))
+	if len(f.entries) != 1 {
+		t.Error("pruned although the state holds neither the capture nor the code")
+	}
+	f.Prune(values(str("B"), str("B")))
 	if len(f.entries) != 0 {
 		t.Error("applied entry kept")
 	}
@@ -223,5 +260,21 @@ func TestRecordReplacesParts(t *testing.T) {
 		if _, ok := f.entries[k]; ok != want {
 			t.Errorf("%v: kept %v", k, ok)
 		}
+	}
+}
+
+// A refresh can store a UniFi edit made after the capture. Only the entry then
+// still shows that the code never held it.
+func TestRefreshedStateIsNotApplied(t *testing.T) {
+	f := &File{}
+	f.Record("a.b", "p", str("A"), str("B"))
+	for _, code := range []string{"B", "D"} {
+		if _, conflict := f.Base("a.b", "p", str(code), str("C"), str("C")); !conflict {
+			t.Errorf("code %s: UniFi's C would be overwritten", code)
+		}
+	}
+	// A later code change that was applied leaves nothing to settle.
+	if from, conflict := f.Base("a.b", "p", str("D"), str("D"), str("E")); conflict || !value.Equal(from, str("D")) {
+		t.Errorf("base %v, conflict %t", from, conflict)
 	}
 }

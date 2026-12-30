@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"oddparts.dev/ubitofu/internal/base"
@@ -16,7 +15,7 @@ import (
 )
 
 // One setting with three values or none, in every order of UI edit, code edit,
-// reconcile, dry run and apply, through the real Decide, Prune and Record.
+// refresh, reconcile, dry run and apply, through the real Decide, Prune and Record.
 // Visiting each situation once covers traces of any length.
 
 const none = 'D' // the setting, element or nested object is absent
@@ -27,6 +26,8 @@ type situation struct {
 	base              string // the base file; "" has no entries
 	ui                bool   // live was set in the UI and the code has not held it since
 	hand              bool   // somebody has edited the code
+	waiting           bool   // something captured since the last apply
+	refreshed         bool   // a refresh stored a UI edit nobody had captured
 }
 
 // shape is where in an object the setting lives.
@@ -129,6 +130,28 @@ func (f files) write(encoded string, o Object, records []Record) string {
 	return string(out)
 }
 
+// adopt is the base file after a run that takes the object into the code.
+func (f files) adopt(s shape, v byte) string {
+	file := &base.File{}
+	for _, r := range Adopted(addr, s.object(v), s.keys, nil) {
+		file.Record(r.Address, r.Path, r.State, r.Live)
+	}
+	file.Adopt(addr, Unrecorded(s.object(v), s.object(v), s.keys))
+	out, err := file.Encode()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return string(out)
+}
+
+// pending reports a capture whose apply is still to come.
+func (f files) pending(s shape, at situation) bool {
+	o, file := s.planned(at), f.load(at.base)
+	n := entries(f.t, file)
+	Prune(file, []Object{o})
+	return n > 0 && entries(f.t, file) == n
+}
+
 // outcome is one reconcile of a situation, which only the code, state, live value and
 // base file decide.
 type outcome struct {
@@ -151,9 +174,8 @@ func (f files) reconcile(s shape, at situation, ignoreBase bool) (out outcome) {
 	return out
 }
 
-// found holds the shortest trace of each failure, "" for none. unset is the one
-// loss the base file cannot prevent: see TestTraces.
-type found struct{ lost, falseConflict, leftover, unset string }
+// found holds the shortest trace of each failure, "" for none.
+type found struct{ lost, falseConflict, leftover string }
 
 func explore(t *testing.T, s shape, ignoreBase bool) (out found) {
 	f := files{t, filepath.Join(t.TempDir(), base.Name)}
@@ -165,7 +187,7 @@ func explore(t *testing.T, s shape, ignoreBase bool) (out found) {
 	// Adopted and written to code, import not applied.
 	for _, v := range []byte{'A', none} {
 		at := situation{code: v, live: v, seen: v}
-		at.base = f.write("", s.planned(at), Adopted(addr, s.object(v), s.keys, nil))
+		at.base = f.adopt(s, v)
 		queue = append(queue, node{at, fmt.Sprintf("import %c", v)})
 	}
 	runs := map[situation]outcome{}
@@ -194,6 +216,14 @@ func explore(t *testing.T, s shape, ignoreBase bool) (out found) {
 			}
 		}
 
+		// An apply -refresh-only without a gate. With no capture pending it leaves
+		// no trace of who made the change, so only then can nothing be tested.
+		if at.state != 0 && at.state != at.live && at.waiting && f.pending(s, at) {
+			next := at
+			next.state, next.refreshed = at.live, at.refreshed || at.ui
+			step(next, " refresh")
+		}
+
 		key := situation{code: at.code, state: at.state, live: at.live, base: at.base}
 		got, ok := runs[key]
 		if !ok {
@@ -209,10 +239,11 @@ func explore(t *testing.T, s shape, ignoreBase bool) (out found) {
 			// Any run that is not dry may write the file, for this object or another.
 			if write {
 				next.base = got.written
+				next.waiting = at.waiting && got.attention || !got.attention && got.written != ""
 			}
 			switch {
 			case got.attention:
-				if !at.hand {
+				if !at.hand && !at.refreshed {
 					out.falseConflict = cmp.Or(out.falseConflict, from.trace+mode)
 				}
 				// Left for a person: no apply, and UniFi's value is not taken in.
@@ -227,19 +258,15 @@ func explore(t *testing.T, s shape, ignoreBase bool) (out found) {
 				next.code, next.ui = at.live, false
 			case at.code == at.live:
 			default:
-				switch {
-				case !at.ui:
-				// Entries of a pending import that hold no letter say nothing
-				// about the setting.
-				case at.state == 0 && at.hand && !strings.ContainsAny(at.base, "ABC"):
-					out.unset = cmp.Or(out.unset, from.trace+mode)
-				default:
+				if at.ui {
 					out.lost = cmp.Or(out.lost, from.trace+mode)
 				}
 			}
 			next.seen = next.live
+			next.refreshed = next.refreshed && !write
 			if apply {
 				next.state, next.live, next.seen, next.ui = next.code, next.code, next.code, false
+				next.waiting, next.refreshed = false, false
 			}
 			step(next, mode)
 		}
@@ -251,11 +278,6 @@ func TestTraces(t *testing.T) {
 	t.Parallel()
 	for name, s := range shapes {
 		got := explore(t, s, false)
-		// A pending import cannot record that UniFi had no value. With no entry,
-		// an edit on both sides looks like a hand-written import: a code change.
-		if got.unset == "" {
-			t.Errorf("%s: the known loss of a pending import is gone; drop its exemption", name)
-		}
 		if got.lost != "" {
 			t.Errorf("%s: UI edit taken for a code change: %s", name, got.lost)
 		}

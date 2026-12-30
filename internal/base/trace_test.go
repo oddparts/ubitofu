@@ -26,13 +26,13 @@ type rules struct{ conflicts, recordAgreement bool }
 
 func val(b byte) value.Value {
 	if b == 0 {
-		return value.Null()
+		return NotInState
 	}
 	return str(string(b))
 }
 
 func unval(v value.Value) byte {
-	if c, ok := v.Cty(); ok && !c.IsNull() {
+	if c, ok := v.Cty(); ok && !value.Equal(v, NotInState) {
 		return c.AsString()[0]
 	}
 	return 0
@@ -93,7 +93,7 @@ func explore(r rules) (lost, falseConflict string) {
 
 		// Another setting can cause the file to be written at any time.
 		pruned, f := s, s.file()
-		f.Prune(func(string, string) value.Value { return val(s.state) })
+		f.Prune(func(string, string) (value.Value, value.Value, bool) { return val(s.code), val(s.state), true })
 		pruned.keep(f)
 		step(pruned, " prune")
 

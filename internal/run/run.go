@@ -193,7 +193,7 @@ func reconcile(ctx context.Context, opts Options, rep *report.Report) error {
 			removed[d.Address] = true
 		}
 	}
-	added, err := code.adopt(ctx, runner, editor, plan, inv, result.Decisions, rep)
+	added, unrecorded, err := code.adopt(ctx, runner, editor, plan, inv, result.Decisions, rep)
 	if err != nil {
 		return err
 	}
@@ -206,6 +206,9 @@ func reconcile(ctx context.Context, opts Options, rep *report.Report) error {
 		if !r.NeedsEdit || !held[r.Address] {
 			captures.Record(r.Address, r.Path, r.State, r.Live)
 		}
+	}
+	for address, paths := range unrecorded {
+		captures.Adopt(address, paths)
 	}
 
 	set, readOnly := coverage.Provided(schema)

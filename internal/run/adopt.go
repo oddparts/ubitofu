@@ -17,13 +17,15 @@ import (
 	"oddparts.dev/ubitofu/internal/render"
 	"oddparts.dev/ubitofu/internal/report"
 	"oddparts.dev/ubitofu/internal/tofu"
+	"oddparts.dev/ubitofu/internal/value"
 )
 
 // adopt has the provider read the new objects, appends their blocks to the
-// editor and puts what happened in the report. It returns what to record.
+// editor and puts what happened in the report. It returns what to record, and by
+// address the settings that cannot be.
 func (c *code) adopt(ctx context.Context, runner *tofu.Runner, editor *edit.Editor, plan tofu.Plan,
 	inv controller.Inventory, decisions []merge.Decision, rep *report.Report,
-) ([]merge.Record, error) {
+) ([]merge.Record, map[string][]string, error) {
 	found := map[[2]string]merge.Decision{}
 	var order [][2]string
 	for _, d := range decisions {
@@ -35,7 +37,7 @@ func (c *code) adopt(ctx context.Context, runner *tofu.Runner, editor *edit.Edit
 		}
 	}
 	if len(order) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	refuse := func(typ, id, why string) {
 		rep.Refused = append(rep.Refused, report.Refused{
@@ -56,19 +58,21 @@ func (c *code) adopt(ctx context.Context, runner *tofu.Runner, editor *edit.Edit
 	}
 	reads, err := runner.ReadImports(ctx, c.schema, imports)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	names := map[[2]string]string{}
 	for _, r := range inv.Records {
 		names[[2]string{r.Type, r.ImportID}] = r.Name
 	}
+	read := map[[2]string]value.Value{}
 	in := render.Input{Module: c.m, Schema: c.schema}
 	for _, i := range imports {
 		k := of[i.Address]
-		if read := reads[i.Address]; read.Refused != "" {
-			refuse(k[0], k[1], read.Refused)
+		if r := reads[i.Address]; r.Refused != "" {
+			refuse(k[0], k[1], r.Refused)
 		} else {
-			in.Objects = append(in.Objects, render.Object{Type: k[0], ImportID: k[1], Name: names[k], Read: read.Values})
+			read[k] = r.Values
+			in.Objects = append(in.Objects, render.Object{Type: k[0], ImportID: k[1], Name: names[k], Read: r.Values})
 		}
 	}
 	// An object deleted in UniFi has no live id, so nothing new refers to it.
@@ -86,13 +90,14 @@ func (c *code) adopt(ctx context.Context, runner *tofu.Runner, editor *edit.Edit
 	out := render.Render(in)
 	for _, f := range out.Files {
 		if no := editor.Append(f.Name, f.Blocks); no != nil {
-			return nil, fmt.Errorf("adding new objects: %w", no)
+			return nil, nil, fmt.Errorf("adding new objects: %w", no)
 		}
 	}
 	for _, no := range out.Refused {
 		refuse(no.Type, no.ImportID, no.Why)
 	}
 	var records []merge.Record
+	unrecorded := map[string][]string{}
 	files := editor.Files()
 	for _, a := range out.Added {
 		k := [2]string{a.Type, a.ImportID}
@@ -101,6 +106,7 @@ func (c *code) adopt(ctx context.Context, runner *tofu.Runner, editor *edit.Edit
 		found[k] = d
 		p, _ := policy.For(a.Type)
 		records = append(records, merge.Adopted(a.Address, a.Written, p.ElementKeys, nil)...)
+		unrecorded[a.Address] = merge.Unrecorded(read[k], a.Written, p.ElementKeys)
 		o := report.Object{Name: a.Written.Members()["name"]}
 		o.File, o.Line = declaredAt(files, a.Address)
 		rep.Objects[a.Address] = o
@@ -117,7 +123,7 @@ func (c *code) adopt(ctx context.Context, runner *tofu.Runner, editor *edit.Edit
 	for _, v := range out.Variables {
 		rep.Variables = append(rep.Variables, report.Variable{Address: v.Address, Path: v.Path, Name: v.Name})
 	}
-	return records, nil
+	return records, unrecorded, nil
 }
 
 // declaredAt is where one of the new files declares a resource.

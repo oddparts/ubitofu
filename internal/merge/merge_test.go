@@ -548,16 +548,16 @@ func TestAdopted(t *testing.T) {
 		"p": list(port(1, "a")), "d": obj(m{"start": num(1)}), "computed": obj(m{"x": num(1)}),
 	})
 	got := Adopted(addr, read, map[string]string{"p": "index"}, map[string]bool{"id": true, "computed": true})
-	check(t, "records", records(got), `d.start null 1 true`, `name null "a" true`,
-		`p[index=1].index null 1 true`, `p[index=1].profile null "a" true`, `psk null (sensitive) true`)
+	check(t, "records", records(got), `d.start {"":null} 1 true`, `name {"":null} "a" true`,
+		`p[index=1].index {"":null} 1 true`, `p[index=1].profile {"":null} "a" true`, `psk {"":null} (sensitive) true`)
 }
 
 func TestPrune(t *testing.T) {
 	f := &base.File{}
-	f.Record("unifi_network.removed", "name", null, str("a")) // import never applied
-	f.Record("unifi_network.removed", "note", str("a"), null) // capture never applied
-	f.Record(addr, "p[index=1].profile", str("a"), str("b"))  // still pending
-	f.Record(addr, "p[index=2].profile", str("a"), str("b"))  // element gone from state
+	f.Record("unifi_network.removed", "name", base.NotInState, str("a")) // import never applied
+	f.Record("unifi_network.removed", "note", str("a"), null)            // capture never applied
+	f.Record(addr, "p[index=1].profile", str("a"), str("b"))             // still pending
+	f.Record(addr, "p[index=2].profile", str("a"), str("b"))             // element gone from state
 	o := object(obj(m{"p": list(port(1, "a"))}), obj(m{}), obj(m{}))
 	o.Keys = map[string]string{"p": "index"}
 	Prune(f, []Object{o})

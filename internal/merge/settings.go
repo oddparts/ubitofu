@@ -62,10 +62,22 @@ func (m *merger) before(state, live value.Value) value.Value {
 	return state
 }
 
+// stored is a setting's state as the base file knows it.
+func (m *merger) stored(state value.Value) value.Value {
+	if m.o.Importing {
+		return base.NotInState
+	}
+	return state
+}
+
+// absent reports that UniFi had no value when ubitofu wrote the import, for a
+// setting without an entry that the code has gained since.
+func (m *merger) absent(at place) bool {
+	return m.o.Importing && !at.omitted && m.base.Absent(m.o.Address, at.path)
+}
+
 func (m *merger) setting(at place, state, desired, live value.Value) {
-	// Asking with an unknown code value returns the capture, if one is pending.
-	captured, _ := m.base.Base(m.o.Address, at.path, value.Unknown(), state, live)
-	pending := len(value.Diff(state, captured)) > 0
+	_, _, pending := m.base.Pending(m.o.Address, at.path, desired, m.stored(state))
 	// A capture of a whole object or element is compared whole until applied.
 	if !pending && m.children(at, state, desired, live) {
 		return
@@ -132,14 +144,17 @@ func (m *merger) compare(at place, pending bool, state, desired, live value.Valu
 		}
 		return
 	}
-	from, conflict := m.base.Base(m.o.Address, at.path, desired, state, live)
-	if m.o.Importing && from.Kind() == value.KindNull && !conflict {
+	from, conflict := m.base.Base(m.o.Address, at.path, desired, m.stored(state), live)
+	if value.Equal(from, base.NotInState) {
 		from = live // no capture: a difference is an ordinary code change
+		if live.Kind() != value.KindSecret && m.absent(at) {
+			from = value.Null()
+		}
 	}
 	if !pending {
-		if rebuilt, ok := m.fromParts(at, state, desired); ok {
-			// As for one capture: the code moving past it is a conflict.
-			from, conflict = rebuilt, len(value.Diff(desired, rebuilt)) > 0
+		if rebuilt, moved, ok := m.fromParts(at, state, desired); ok {
+			// As for one capture: the code or the state moving past it is a conflict.
+			from, conflict = rebuilt, moved || len(value.Diff(desired, rebuilt)) > 0
 		}
 	}
 	// A pending import has no earlier value to show who unset a setting, and
@@ -189,32 +204,36 @@ func (m *merger) compare(at place, pending bool, state, desired, live value.Valu
 }
 
 // fromParts rebuilds what a setting compared whole is compared against from the
-// pending captures of its parts. It reports false if none is pending.
-func (m *merger) fromParts(at place, state, desired value.Value) (value.Value, bool) {
+// pending captures of its parts. It reports false if none is pending, and moved
+// if the state of one has changed since.
+func (m *merger) fromParts(at place, state, desired value.Value) (_ value.Value, moved, found bool) {
 	key := at.key(m.o.Keys)
 	states, ok := split(state, key)
 	codes, codesOK := split(desired, key)
 	if !ok || !codesOK {
-		return value.Value{}, false
+		return value.Value{}, false, false
 	}
-	found := false
 	parts := map[string]value.Value{}
 	for _, name := range names(states, codes) {
 		next := at.child(name, key)
 		was, code := orNull(states, name), orNull(codes, name)
-		part, _ := m.base.Base(m.o.Address, next.path, value.Unknown(), was, value.Unknown())
-		pending := len(value.Diff(was, part)) > 0
+		part, past, pending := m.base.Pending(m.o.Address, next.path, code, m.stored(was))
 		if !pending {
-			part, pending = m.fromParts(next, was, code)
+			part, past, pending = m.fromParts(next, was, code)
 		}
-		if !pending {
+		moved = moved || past
+		switch {
+		case pending:
+		case m.absent(next):
+			part = value.Null()
+		default:
 			part = m.before(was, code) // a pending import's code is all there is
 		}
 		found = found || pending
 		parts[name] = part
 	}
 	if key == "" {
-		return value.Object(parts), found
+		return value.Object(parts), moved, found
 	}
 	// In the code's order, with those it lacks last: lists compare by position.
 	var elements []value.Value
@@ -225,7 +244,7 @@ func (m *merger) fromParts(at place, state, desired value.Value) (value.Value, b
 		}
 		delete(parts, name)
 	}
-	return value.List(elements...), found
+	return value.List(elements...), moved, found
 }
 
 func orNull(parts map[string]value.Value, name string) value.Value {
@@ -252,7 +271,7 @@ func (m *merger) say(at place, kind Kind, reason string, code, live value.Value)
 }
 
 func (m *merger) record(at place, state, live value.Value, needsEdit bool) {
-	m.out.Records = append(m.out.Records, Record{m.o.Address, at.path, state, live, needsEdit})
+	m.out.Records = append(m.out.Records, Record{m.o.Address, at.path, m.stored(state), live, needsEdit})
 }
 
 // secretDiffers reports a difference at a secret inside a list or object.
@@ -355,45 +374,70 @@ func Adopted(address string, read value.Value, keys map[string]string, omitted m
 	var out []Record
 	walk(place{}, read, keys, func(at place, v value.Value, whole bool) bool {
 		if whole && !omitted[at.path] && v.Kind() != value.KindNull {
-			out = append(out, Record{address, at.path, value.Null(), v, true})
+			out = append(out, Record{address, at.path, base.NotInState, v, true})
 		}
 		return !omitted[at.path]
 	})
 	return out
 }
 
-// gone differs from every state value, so Prune drops the entry.
-var gone = value.Object(map[string]value.Value{"": value.Null()})
+// Unrecorded returns the settings a new object has in UniFi that written, what
+// the code says, lacks or cannot give to the base file.
+func Unrecorded(read, written value.Value, keys map[string]string) []string {
+	settings := map[string]value.Value{}
+	walk(place{}, written, keys, func(at place, v value.Value, _ bool) bool {
+		settings[at.path] = v
+		return true
+	})
+	var out []string
+	walk(place{}, read, keys, func(at place, v value.Value, whole bool) bool {
+		in, ok := settings[at.path]
+		_, storable := in.Cty()
+		if v.Kind() != value.KindNull && (!ok || whole && !storable) {
+			out = append(out, at.path)
+			return false
+		}
+		return true
+	})
+	return out
+}
 
 // Prune drops applied entries, settings that state, code and UniFi all lack, and
 // addresses not in objects (give it the whole module). Call it before Record.
 func Prune(f *base.File, objects []Object) {
-	states, present := map[string]map[string]value.Value{}, map[string]map[string]value.Value{}
+	type sides struct{ state, code, live map[string]value.Value }
+	all := map[string]sides{}
 	for _, o := range objects {
 		if o.Desired.Kind() == value.KindNull {
 			continue
 		}
-		index := func(into map[string]value.Value, v value.Value) {
+		index := func(v value.Value) map[string]value.Value {
+			out := map[string]value.Value{}
 			walk(place{}, v, o.Keys, func(at place, v value.Value, _ bool) bool {
-				into[at.path] = v
+				out[at.path] = v
 				return true
 			})
+			return out
 		}
-		state, held := map[string]value.Value{}, map[string]value.Value{}
+		s := sides{code: index(o.Desired), live: index(o.Live)}
 		if !o.Importing {
-			index(state, o.Base)
+			s.state = index(o.Base)
 		}
-		index(held, o.Desired)
-		index(held, o.Live)
-		states[o.Address], present[o.Address] = state, held
+		all[o.Address] = s
 	}
-	f.Prune(func(address, path string) value.Value {
-		if v, ok := states[address][path]; ok {
-			return v
+	f.Prune(func(address, path string) (code, state value.Value, ok bool) {
+		s := all[address]
+		for _, side := range []map[string]value.Value{s.state, s.code, s.live} {
+			_, has := side[path]
+			ok = ok || has
 		}
-		if _, ok := present[address][path]; ok {
-			return value.Null()
+		if state = base.NotInState; s.state != nil {
+			state = orNull(s.state, path)
 		}
-		return gone
+		return orNull(s.code, path), state, ok
+	})
+	f.PruneAdopted(func(address string) bool {
+		s, ok := all[address]
+		return ok && s.state == nil
 	})
 }

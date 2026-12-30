@@ -248,6 +248,42 @@ func TestCaptureIsRememberedUntilApplied(t *testing.T) {
 	}
 }
 
+// A tofu apply -refresh-only takes UniFi's second edit into the state, so state
+// and UniFi agree against the code, as they do for a code change.
+func TestARefreshDoesNotTurnAUIEditIntoACodeChange(t *testing.T) {
+	s := newSite(t, map[string]string{"main.tf": groups})
+	s.has("unifi_firewall_group.lab", object{"id": "g1", "name": "lab", "members": []any{"10.0.0.1"}})
+	s.has("unifi_firewall_group.dmz", object{"id": "g2", "name": "dmz"})
+	s.ui("unifi_firewall_group.lab", "name", "captured")
+	run(t, s.options())
+	s.ui("unifi_firewall_group.lab", "name", "newer")
+	s.world.State["unifi_firewall_group.lab"] = s.world.Live["unifi_firewall_group.lab"]
+	opts := s.options()
+	opts.DryRun = true
+	if rep := run(t, opts); rep.Exit(true) != 3 || !strings.Contains(human(rep), "were both changed") {
+		t.Errorf("an apply may put back the captured name: exit %d\n%s", rep.Exit(true), human(rep))
+	}
+}
+
+// Before its import is applied, a new object gains the same setting in the code
+// and in UniFi. The adoption saw neither.
+func TestAdoptionRemembersWhatUniFiLacked(t *testing.T) {
+	s := newSite(t, nil)
+	s.api.records["rest/firewallgroup"] = []object{{"_id": "g1", "name": "lab"}}
+	s.world.Reads = map[string]object{"g1": {"id": "g1", "name": "lab", "type": "address-group", "note": nil, "members": nil}}
+	run(t, s.options())
+	code := s.read("reconciled_new.tf")
+	noted := strings.Replace(code, `= "lab"`, "= \"lab\"\n  note = \"office\"", 1)
+	s.put("reconciled_new.tf", noted)
+	if rep := run(t, s.options()); rep.Err != nil || rep.Exit(false) != 0 || s.read("reconciled_new.tf") != noted {
+		t.Fatalf("a note added in the code alone: %v\n%s", rep.Err, human(rep))
+	}
+	s.world.Reads["g1"]["note"] = "attic"
+	if rep := run(t, s.options()); rep.Exit(false) != 3 || !strings.Contains(human(rep), "were both changed") {
+		t.Errorf("exit %d\n%s\n%s", rep.Exit(false), human(rep), s.read("ubitofu.base.json"))
+	}
+}
+
 func TestEditsThroughBlocksDataAndOmissions(t *testing.T) {
 	s := newSite(t, map[string]string{"main.tf": `resource "unifi_device" "sw" {
   mac = "aa:bb:cc:00:00:01"
