@@ -148,7 +148,7 @@ it, or name it with `--config`.
 
 | Key | Meaning |
 | --- | --- |
-| `controller_url` | The controller's address, `https://HOST` |
+| `controller_url` | The controller's address, `https://HOST`. `http://` works only for this machine. |
 | `site` | The site's name in the controller's URL, usually `default` |
 | `api_key_source`, `api_key_ref` | `"env"` and the name of a variable, or `"op"` and a 1Password `op://` reference |
 | `dialect`, `username`, `password_source`, `password_ref` | For a standalone controller, which has no API keys: `"classic"` and a login |

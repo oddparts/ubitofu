@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -234,10 +235,20 @@ func CheckURL(raw string) error {
 		return errors.New("controller_url must not contain a user name or password")
 	}
 	// go-unifi drops a path, and the wrong place answering 404 reads as "not served".
-	if u, err := url.Parse(raw); err != nil || u.Host == "" || strings.Trim(u.Path, "/") != "" {
-		return errors.New("controller_url must be like https://HOST or https://HOST:PORT, with no path")
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || strings.Trim(u.Path, "/") != "" || strings.ContainsAny(raw, "?#") {
+		return errors.New("controller_url must be like https://HOST or https://HOST:PORT, with no path or query")
+	}
+	// The API key or password would cross the network readable; a tunnel ends on this machine.
+	if u.Scheme != "https" && (u.Scheme != "http" || !loopback(u.Hostname())) {
+		return errors.New("controller_url must start with https://; http:// is only for this machine, such as http://localhost:8080")
 	}
 	return nil
+}
+
+func loopback(host string) bool {
+	ip, err := netip.ParseAddr(host)
+	return host == "localhost" || err == nil && ip.IsLoopback()
 }
 
 // IsEnvName reports whether ref can be printed as an environment variable's

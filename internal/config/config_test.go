@@ -119,6 +119,12 @@ func TestLoadErrors(t *testing.T) {
 		{"userinfo without a scheme", "controller_url = \"admin:" + canary + "@c\"\nsite = \"x\"\n", "must not contain a user name"},
 		{"url with a path", "controller_url = \"https://c/unifi/\"\nsite = \"x\"\n", "with no path"},
 		{"url without a scheme", "controller_url = \"c\"\nsite = \"x\"\n", "with no path"},
+		{"url without tls", "controller_url = \"http://unifi.example\"\nsite = \"x\"\n", "must start with https://"},
+		{"url that only looks local", "controller_url = \"http://127.0.0.1.example\"\nsite = \"x\"\n", "must start with https://"},
+		{"another scheme", "controller_url = \"ftp://localhost\"\nsite = \"x\"\n", "must start with https://"},
+		{"url with a query", "controller_url = \"https://c?key=" + canary + "\"\nsite = \"x\"\n", "no path or query"},
+		{"url with a fragment", "controller_url = \"https://c#x\"\nsite = \"x\"\n", "no path or query"},
+		{"url with only a port", "controller_url = \"https://:8443\"\nsite = \"x\"\n", "no path or query"},
 		{"no site", "controller_url = \"https://c\"\n", "site is required"},
 		{"dialect", base + "dialect = \"" + canary + "\"\n", `dialect must be "unifi-os" or "classic"`},
 		{"no source", base, `api_key_source must be "env" or "op"`},
@@ -178,5 +184,13 @@ func TestOpVaultIsIgnored(t *testing.T) {
 	c, err := Load(path, os.LookupEnv)
 	if err != nil || c.APIKeyRef != "op://ExampleVault/item/field" {
 		t.Fatalf("%q, %v", c.APIKeyRef, err)
+	}
+}
+
+func TestPlainHTTPIsOnlyForThisMachine(t *testing.T) {
+	for _, url := range []string{"http://localhost:8080", "http://127.0.0.1:1/", "http://[::1]:8080", "https://192.0.2.1:8443"} {
+		if err := CheckURL(url); err != nil {
+			t.Errorf("%s: %v", url, err)
+		}
 	}
 }
