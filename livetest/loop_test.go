@@ -427,8 +427,8 @@ func TestMissingSecretThenApply(t *testing.T) {
 			}
 			g.s.supply()
 			g.ui.edit(t, c.collection, id, c.body(site{t, g.ui}, rotated))
-			if l.gate() {
-				t.Error("the apply was let through, and would put back the secret UniFi had before")
+			if r := g.s.Run("reconcile", "--dry-run"); !has(r.reason("live_secret_change_uncapturable"), at) || l.gate() {
+				t.Errorf("want the apply refused for the secret UniFi has now: %s", scrub(string(r.Raw)))
 			}
 			g.ui.edit(t, c.collection, id, body)
 			if !l.gate() {

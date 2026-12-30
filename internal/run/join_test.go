@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -210,6 +211,55 @@ func TestAListHoldsAValueOnlyAnApplyGives(t *testing.T) {
 		})}
 		if got := newCode(emptyModule(t), schema, tofu.Plan{}).unresolved(change, nil); got["monitors"] != want {
 			t.Errorf("%s: %v", member, got)
+		}
+	}
+}
+
+func parse(t *testing.T, code string) *module.Module {
+	t.Helper()
+	dir := t.TempDir()
+	put(t, dir, "main.tf", code)
+	m, err := module.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+// No plan shows a write-only secret, so only its variable tells whether an import
+// would put back one that was changed in UniFi since.
+func TestAWriteOnlySecretOfAPendingImport(t *testing.T) {
+	secret := func(s string) value.Value { return value.Secret(value.FromCty(cty.StringVal(s))) }
+	attributes := map[string]*tfjson.SchemaAttribute{"psk": {Optional: true, Sensitive: true}, "psk_wo": {Optional: true, WriteOnly: true}}
+	schema := tofu.Schema{"unifi_x": {Attributes: map[string]*tfjson.SchemaAttribute{
+		"psk": attributes["psk"], "psk_wo": attributes["psk_wo"],
+		"vpn": {Optional: true, AttributeNestedType: &tfjson.SchemaNestedAttributeType{NestingMode: tfjson.SchemaNestingModeSingle, Attributes: attributes}},
+	}}}
+	for _, tt := range []struct {
+		name, code string
+		live       value.Value
+		want       bool
+	}{
+		{"the same", "psk_wo = var.key", secret("first"), false},
+		{"changed in UniFi", "psk_wo = var.key", secret("second"), true},
+		{"withheld by UniFi", "psk_wo = var.key", value.Unknown(), true},
+		{"not one variable", `psk_wo = "${var.key}!"`, secret("first"), true},
+		{"not in the code", "", secret("second"), false},
+		{"nested, the same", "vpn = { psk_wo = var.key }", secret("first"), false},
+		{"nested, changed", "vpn = { psk_wo = var.key }", secret("second"), true},
+	} {
+		object := func(psk value.Value) value.Value {
+			psks := map[string]value.Value{"psk": psk, "psk_wo": value.Unknown()}
+			return value.Object(map[string]value.Value{"psk": psk, "psk_wo": value.Unknown(), "vpn": value.Object(psks)})
+		}
+		plan := tofu.Plan{Variables: map[string]value.Value{"key": secret("first")}, Changes: []tofu.Change{{
+			Address: "unifi_x.a", Type: "unifi_x", Importing: true, Base: object(tt.live), Live: object(tt.live), Desired: object(value.Unknown()),
+		}}}
+		c := newCode(parse(t, "resource \"unifi_x\" \"a\" {\n  "+tt.code+"\n}\n"), schema, plan)
+		managed, _ := objects(c, plan, controller.Inventory{}, "default")
+		got := merge.Decide(merge.Input{Objects: managed}).Decisions
+		if refused := slices.ContainsFunc(got, func(d merge.Decision) bool { return d.Reason == merge.SecretChanged }); refused != tt.want {
+			t.Errorf("%s: %+v", tt.name, got)
 		}
 	}
 }

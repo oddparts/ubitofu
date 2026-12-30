@@ -80,7 +80,8 @@ type Object struct {
 	Keys        map[string]string // block or set attribute, without selectors, to its element key
 	Omitted     map[string]bool   // settings the code does not write, including all below them
 	Unresolved  map[string]bool   // lists without an element key that hold a configured value only an apply gives
-	Exists      bool              // UniFi has, or may have, the object a pending create would take over
+	Exists      bool              // UniFi has, or may have, the object a create would take over
+	Unproven    map[string]bool   // secrets a pending import would write that may not be UniFi's
 	Ignored     map[string]bool   // settings in ignore_changes; "" is all
 }
 

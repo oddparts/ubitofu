@@ -174,6 +174,9 @@ func (m *merger) edited(at place, state, desired value.Value) []string {
 func (m *merger) compare(at place, pending bool, state, desired, live value.Value) {
 	before := m.before(state, live)
 	switch {
+	case m.o.Unproven[at.path]:
+		m.say(at, Attention, SecretChanged, value.Unknown(), value.Unknown())
+		return
 	case at.ignored:
 		if len(value.Diff(before, live)) > 0 {
 			m.say(at, Info, Ignored, desired, live)

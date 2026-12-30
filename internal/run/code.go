@@ -27,13 +27,14 @@ type code struct {
 	schema  tofu.Schema
 	eval    *hcl.EvalContext
 	changes map[string]tofu.Change
+	inputs  map[string]value.Value     // variables
 	omitted map[string]map[string]bool // by address, then path
 	steps   map[string]map[string][]edit.Step
 }
 
 func newCode(m *module.Module, schema tofu.Schema, plan tofu.Plan) *code {
 	c := &code{
-		m: m, schema: schema, changes: map[string]tofu.Change{},
+		m: m, schema: schema, changes: map[string]tofu.Change{}, inputs: plan.Variables,
 		omitted: map[string]map[string]bool{}, steps: map[string]map[string][]edit.Step{},
 	}
 	tree := node{}
@@ -191,6 +192,74 @@ func (c *code) unresolved(change tofu.Change, keys map[string]string) map[string
 		}
 	})
 	return out
+}
+
+// unproven finds the secrets that a pending import would write from a write-only
+// setting, which no plan shows, and whose variable does not hold UniFi's.
+func (c *code) unproven(change tofu.Change, keys map[string]string) map[string]bool {
+	if !change.Importing {
+		return nil
+	}
+	held := map[string]value.Value{}
+	walk(change.Live, "", "", nil, keys, func(path string, _ []edit.Step, v value.Value) { held[path] = v })
+	out := map[string]bool{}
+	declared := c.resource(change.Address).Bodies()
+	walk(change.Desired, "", "", nil, keys, func(path string, at []edit.Step, v value.Value) {
+		if at[len(at)-1].Key != "" {
+			return
+		}
+		at = slices.Clone(at)
+		at[len(at)-1].Name += "_wo"
+		if !c.writeOnly(change.Type, at) {
+			return
+		}
+		// JSON does not tell whether the code gives it.
+		if declared == nil && v.Kind() == value.KindUnknown && held[path].Kind() == value.KindSecret {
+			out[path] = true
+		}
+		for _, body := range declared {
+			if c.written(body, at) && !value.Equal(c.input(body, at), held[path]) {
+				out[path] = true
+			}
+		}
+	})
+	return out
+}
+
+func (c *code) writeOnly(typ string, at []edit.Step) bool {
+	var names []string
+	for _, step := range at {
+		if step.Key == "" {
+			names = append(names, step.Name)
+		}
+	}
+	a := tofu.Attribute(c.schema[typ], names)
+	return a != nil && a.WriteOnly
+}
+
+// input is the secret in the variable that a setting reads, or Unknown if the
+// setting is anything but one variable.
+func (c *code) input(body *hclsyntax.Body, at []edit.Step) value.Value {
+	a := body.Attributes[at[0].Name]
+	if a == nil {
+		return value.Unknown()
+	}
+	expr := a.Expr
+	for _, step := range at[1:] {
+		object, ok := expr.(*hclsyntax.ObjectConsExpr)
+		if !ok || step.Key != "" {
+			return value.Unknown()
+		}
+		if expr, ok = member(object, step.Name); !ok || expr == nil {
+			return value.Unknown()
+		}
+	}
+	t, diags := hcl.AbsTraversalForExpr(expr)
+	if diags.HasErrors() || len(t) != 2 || t.RootName() != "var" {
+		return value.Unknown()
+	}
+	name, _ := t[1].(hcl.TraverseAttr)
+	return value.Secret(c.inputs[name.Name])
 }
 
 // walk visits every setting below v that merge could name.
