@@ -358,6 +358,27 @@ func TestAdoptionRemembersWhatUniFiLacked(t *testing.T) {
 	}
 }
 
+// Until a pending import is applied, an unrecorded setting written in code
+// while UniFi holds another value is a conflict.
+func TestASettingWrittenBeforeTheImportIsApplied(t *testing.T) {
+	for line, exit := range map[string]int{"": 0, `note = "from-ui"`: 0, `note = "from-code"`: 3} {
+		t.Run(line, func(t *testing.T) {
+			s := newSite(t, map[string]string{
+				"main.tf": "import {\n  to = unifi_firewall_group.lab\n  id = \"g1\"\n}\n\nresource \"unifi_firewall_group\" \"lab\" {\n  name = \"lab\"\n  type = \"address-group\"\n  " + line + "\n}\n",
+				"ubitofu.base.json": `{"version": 1, "adopted": [{"address": "unifi_firewall_group.lab", "unrecorded": ["id", "note"]}], "entries": [
+					{"address": "unifi_firewall_group.lab", "path": "name", "captured": "lab"}, {"address": "unifi_firewall_group.lab", "path": "type", "captured": "address-group"}]}`,
+			})
+			s.api.records["rest/firewallgroup"] = []object{{"_id": "g1", "name": "lab", "note": "from-ui"}}
+			s.world.Reads = map[string]object{"g1": {"id": "g1", "name": "lab", "type": "address-group", "note": "from-ui", "members": nil}}
+			opts := s.options()
+			opts.DryRun = true
+			if rep := run(t, opts); rep.Err != nil || rep.Exit(false) != exit {
+				t.Errorf("%v, exit %d, want %d\n%s", rep.Err, rep.Exit(false), exit, human(rep))
+			}
+		})
+	}
+}
+
 func TestEditsThroughBlocksDataAndOmissions(t *testing.T) {
 	s := newSite(t, map[string]string{"main.tf": `resource "unifi_device" "sw" {
   mac = "aa:bb:cc:00:00:01"

@@ -141,6 +141,13 @@ func (f *File) Absent(address, path string) bool {
 	return ok && !slices.ContainsFunc(unrecorded, func(p string) bool { return p == path || within(path, p) })
 }
 
+// Unrecorded reports whether a setting had a value when its object was adopted
+// that the file does not have.
+func (f *File) Unrecorded(address, path string) bool {
+	_, adopted := f.adopted[address]
+	return adopted && !f.Absent(address, path)
+}
+
 // PruneAdopted drops the adopted objects that keep refuses, such as imported ones.
 func (f *File) PruneAdopted(keep func(address string) bool) {
 	maps.DeleteFunc(f.adopted, func(address string, _ []string) bool { return !keep(address) })

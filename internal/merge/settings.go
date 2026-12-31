@@ -191,6 +191,7 @@ func (m *merger) compare(at place, pending bool, state, desired, live value.Valu
 		if live.Kind() != value.KindSecret && m.absent(at) {
 			from = value.Null()
 		}
+		conflict = conflict || !at.omitted && live.Kind() != value.KindNull && m.base.Unrecorded(m.o.Address, at.path) && len(value.Diff(desired, live)) > 0
 	}
 	if !pending {
 		if rebuilt, moved, ok := m.fromParts(at, state, desired); ok {
