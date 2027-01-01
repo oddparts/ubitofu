@@ -401,7 +401,8 @@ func TestMissingSecretThenApply(t *testing.T) {
 			}
 			body := c.body(site{t, g.ui}, secret)
 			id := idOf(g.ui.create(t, c.collection, body))
-			before := c.stored(g.ui.get(t, c.collection, id))
+			got := g.ui.get(t, c.collection, id)
+			before := c.stored(got)
 			var sent object
 			if data, err := json.Marshal(body); err != nil || json.Unmarshal(data, &sent) != nil {
 				t.Fatal("the new object is not JSON")
@@ -409,7 +410,20 @@ func TestMissingSecretThenApply(t *testing.T) {
 			if !reflect.DeepEqual(before, c.stored(sent)) {
 				t.Fatal("UniFi does not return the secret it was given, so a changed one would go unseen")
 			}
-			g.s.Secrets["alpha"] = secret
+			switch c.typ {
+			case "unifi_vpn_client":
+				g.s.Secrets["private_key"] = secret
+				g.s.Secrets["public_key"] = wireguardKey("peer")
+			case "unifi_wlan":
+				// UniFi replaces x_passphrase on a PPSK WLAN, so read what it stored.
+				if psk, _ := got["x_passphrase"].(string); psk != "" {
+					mask(psk)
+					g.s.Secrets["ppsk_psk"] = psk
+				}
+				g.s.Secrets["password"] = secret
+			default:
+				g.s.Secrets["alpha"] = secret
+			}
 			r := g.s.Run("reconcile")
 			at := g.s.Address(c.typ, id)
 			if r.Code != 3 || at == "" || !has(r.reason("secret_variable_needed"), at) {
@@ -431,6 +445,13 @@ func TestMissingSecretThenApply(t *testing.T) {
 				t.Errorf("want the apply refused for the secret UniFi has now: %s", scrub(string(r.Raw)))
 			}
 			g.ui.edit(t, c.collection, id, body)
+			if c.typ == "unifi_wlan" {
+				if psk, _ := g.ui.get(t, c.collection, id)["x_passphrase"].(string); psk != "" {
+					mask(psk)
+					g.s.Secrets["ppsk_psk"] = psk
+					g.s.supply()
+				}
+			}
 			if !l.gate() {
 				t.Fatal("still refused with the secret supplied")
 			}
