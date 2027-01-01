@@ -4,6 +4,9 @@
 package report
 
 import (
+	"unicode"
+	"unicode/utf8"
+
 	"oddparts.dev/ubitofu/internal/merge"
 	"oddparts.dev/ubitofu/internal/value"
 )
@@ -101,7 +104,13 @@ func done(verb, what string) string {
 	return verb + ": " + lower(what) + "."
 }
 
-func lower(s string) string { return string(s[0]|0x20) + s[1:] }
+func lower(s string) string {
+	r, size := utf8.DecodeRuneInString(s)
+	if r == utf8.RuneError && size <= 1 {
+		return s
+	}
+	return string(unicode.ToLower(r)) + s[size:]
+}
 
 func (i *item) word(d merge.Decision, verb string) {
 	w, ok := words[d.Reason]

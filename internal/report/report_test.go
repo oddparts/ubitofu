@@ -324,3 +324,18 @@ func TestLargeRun(t *testing.T) {
 		t.Errorf("JSON has %d items and %d findings", len(d.Outcome.Items), len(d.NotCovered))
 	}
 }
+
+func TestLower(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                    "",
+		"Written to the code": "written to the code",
+		"already":             "already",
+		"[bracket]":           "[bracket]",
+		"1st":                 "1st",
+		"Éclair":              "éclair",
+	} {
+		if got := lower(in); got != want {
+			t.Errorf("lower(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
