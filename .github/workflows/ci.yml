@@ -23,7 +23,7 @@ jobs:
       newest: ${{ steps.range.outputs.newest }}
       ends: ${{ steps.range.outputs.ends }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: range
         run: |
           curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -53,7 +53,7 @@ jobs:
         os: [ubuntu-24.04]
         python: ${{ fromJSON(needs.pythons.outputs.all) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "${{ matrix.python }}"
@@ -92,7 +92,7 @@ jobs:
           - { os: macos-15, python: "${{ needs.pythons.outputs.newest }}" }
           - { os: ubuntu-24.04-arm, python: "${{ needs.pythons.outputs.oldest }}" }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "${{ matrix.python }}"
@@ -147,7 +147,7 @@ jobs:
   gitleaks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
       # The binary, not gitleaks-action: that action requires a GITLEAKS_LICENSE
       # for organisation-owned repositories, and this repo belongs to one on
@@ -175,7 +175,7 @@ jobs:
       matrix:
         python: ${{ fromJSON(needs.pythons.outputs.ends) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install OpenTofu
         run: bash ci/install-tofu.sh
       # uv rather than setup-python: the forge's daemonless runner image has
@@ -201,7 +201,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
       - name: Install OpenTofu
         run: bash ci/install-tofu.sh
@@ -250,7 +250,7 @@ jobs:
       sim:
         image: ghcr.io/oddparts/unifi-network:10.6.109-sim@sha256:a02e0a01da9868895efdeff6398f31e9110f91eaeacf3dd6a3f14a93c724e002
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install OpenTofu
         run: bash ci/install-tofu.sh
       # uv rather than setup-python: the forge's daemonless runner image has
@@ -281,7 +281,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install OpenTofu
         run: bash ci/install-tofu.sh
       # uv rather than setup-python: the forge's daemonless runner image has
