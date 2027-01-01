@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/hashicorp/hcl/v2 v2.26.0
-	github.com/hashicorp/terraform-json v0.27.3-0.20260213134036-298b8f6b673a
+	github.com/hashicorp/terraform-json v0.29.0
 	github.com/zclconf/go-cty v1.20.1
 	golang.org/x/mod v0.44.0
 	oddparts.dev/go-unifi v1.119.0
