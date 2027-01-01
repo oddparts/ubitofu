@@ -40,7 +40,7 @@ grep -q '= "Hallway"' reconciled_new.tf
 tofu plan -detailed-exitcode
 EOF
   blocks clean
-} | sed -e "s/localhost:8443/$UNIFI_HOST:$UNIFI_PORT/g" -e '/^tofu plan -out=import.tfplan$/a tofu show -no-color import.tfplan | grep -qx "Plan: 7 to import, 0 to add, 0 to change, 0 to destroy."' > "$work/guide.sh"
+} | sed -e "s/localhost:8443/$UNIFI_HOST:$UNIFI_PORT/g" -e '/^tofu plan -out=import.tfplan$/a tofu show -no-color import.tfplan | grep -qx "Plan: 7 to import, 0 to add, 3 to change, 0 to destroy."' > "$work/guide.sh"
 grep -q '^tofu show ' "$work/guide.sh" # the guide still has the plan that is checked
 # The reader answers "yes"; nobody is here to.
 export TF_CLI_ARGS_apply=-auto-approve

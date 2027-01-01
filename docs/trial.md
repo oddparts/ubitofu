@@ -46,8 +46,9 @@ tofu plan -out=import.tfplan
 tofu apply import.tfplan
 ```
 
-The plan says `7 to import, 0 to add, 0 to change, 0 to destroy`. Importing
-changes nothing in UniFi. Commit what you have:
+The plan says `7 to import, 0 to add, 3 to change, 0 to destroy`. The three
+changes only record `forget_on_destroy = true` in state for the imported
+devices; importing changes nothing in UniFi. Commit what you have:
 
 ```sh
 git init

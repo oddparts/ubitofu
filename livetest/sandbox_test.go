@@ -334,12 +334,16 @@ func (c Change) String() string {
 	return fmt.Sprintf("%v attributes=%v unknown=%v importing=%t", c.Actions, c.Attrs, c.Unknown, c.Importing)
 }
 
-// allowed is the one difference a freshly captured module may plan: the import
-// reads a secret into state and the code gives its write-only form instead.
+// allowed is the difference a freshly captured module may plan: the import
+// reads a secret into state and the code gives its write-only form instead,
+// or an imported device records forget_on_destroy in state without touching UniFi.
 func (s *Sandbox) allowed(address string, c Change) bool {
 	block := s.Block(address)
 	return c.Importing && slices.Equal(c.Actions, []string{"update"}) && len(c.Attrs) > 0 &&
 		!slices.ContainsFunc(c.Attrs, func(a string) bool {
+			if c.Type == "unifi_device" && a == "forget_on_destroy" {
+				return false
+			}
 			return !strings.Contains(block, strings.TrimSuffix(a, "_wo_version")+"_wo")
 		})
 }
@@ -395,6 +399,23 @@ func (s *Sandbox) Plan() map[string]Change {
 // sameKnown compares two planned values, leaving out what is not known until apply.
 func sameKnown(before, after, unknown any) bool {
 	if unknown == true {
+		return true
+	}
+	if was, ok := before.([]any); ok {
+		now, ok2 := after.([]any)
+		items, _ := unknown.([]any)
+		if !ok2 || len(was) != len(now) {
+			return false
+		}
+		for i := range was {
+			var u any
+			if i < len(items) {
+				u = items[i]
+			}
+			if !sameKnown(was[i], now[i], u) {
+				return false
+			}
+		}
 		return true
 	}
 	was, ok := before.(map[string]any)
