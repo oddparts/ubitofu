@@ -133,7 +133,7 @@ jobs:
       # The forge refuses upload-artifact v4 and later; GitHub refuses v3.
       - name: Upload reports, plans and logs (forge)
         if: failure() && github.server_url != 'https://github.com'
-        uses: actions/upload-artifact@c6a3b2bd78b3985e4b2f15397fec357f0fd808de # v3.2.2-node20
+        uses: actions/upload-artifact@c6a366c94c3e0affe28c06c8df20a878f24da3cf # v3.2.2
         with:
           name: go-live-${{ matrix.line }}-${{ matrix.shard }}
           path: live-artifacts
