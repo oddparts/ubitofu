@@ -134,7 +134,18 @@ func TestDevicePortOverrides(t *testing.T) {
 		time.Sleep(10 * time.Second)
 	}, func(Result) { s.Holds(at, says("name", "rack-switch")) })
 	check("device forgotten", func(t *testing.T) {
-		ui.call(t, http.MethodPost, "cmd/sitemgr", object{"cmd": "delete-device", "mac": macs[1]})
+		// A switch can briefly report DeviceBusy while provisioning finishes.
+		deadline := time.Now().Add(30 * time.Second)
+		for {
+			status, raw, err := ui.send(t.Context(), http.MethodPost, ui.path("cmd/sitemgr"), object{"cmd": "delete-device", "mac": macs[1]})
+			if err == nil && isOK(status) {
+				return
+			}
+			if !strings.Contains(string(raw), "api.err.DeviceBusy") || time.Now().After(deadline) {
+				t.Fatalf("POST cmd/sitemgr: HTTP %d: %.600s %v", status, scrub(string(raw)), err)
+			}
+			time.Sleep(time.Second)
+		}
 	}, func(Result) {
 		if s.Block(other) != "" {
 			s.t.Errorf("%s is still in the code", other)
