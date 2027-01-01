@@ -97,10 +97,6 @@ type Input struct {
 	Unmanaged   []UnmanagedObject
 	Base        *base.File // only read; nil is empty
 	AllowDelete []string
-	// Released are deletions a person allowed for an earlier run that has not been
-	// merged: past the limit, but not past an incomplete list or, unless it is in
-	// AllowDelete too, a change to the code.
-	Released []string
 	// Unread is that UniFi failed to list a type the module manages.
 	Unread bool
 	// DeletionLimit is how many deletions the brake trips at; 0 is the default.
@@ -245,11 +241,8 @@ func (b brake) decide(in Input) (out []Decision, held []string) {
 	for _, o := range b.deleted {
 		d := Decision{Kind: Delete, Reason: Deleted, Address: o.Address, Type: o.Type}
 		reason, why := DeletionLimit, ""
-		allowed, released := slices.Contains(in.AllowDelete, o.Address), slices.Contains(in.Released, o.Address)
 		switch {
-		case allowed && !released, released && !b.unread:
-		case released:
-			reason, why = DeletionWaits, "UniFi's lists are incomplete, so an earlier release does not hold"
+		case slices.Contains(in.AllowDelete, o.Address):
 		case total >= limit:
 			why = fmt.Sprintf("%d objects were deleted in UniFi, which is at or over the limit of %d", total, limit)
 		case len(b.missing[o.Type]) == b.managed[o.Type]:

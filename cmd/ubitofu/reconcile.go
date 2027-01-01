@@ -56,8 +56,7 @@ func (s shell) run(ctx context.Context, cfg config.Config, opts options, command
 		}
 		rep = do(ctx, reconciler.Options{
 			Config: cfg, Controller: api, NotFound: notFound,
-			DryRun: opts.dryRun, AllowDelete: opts.allowDelete, HoldDelete: opts.holdDelete,
-			Released:  opts.releasedDelete,
+			DryRun: opts.dryRun, AllowDelete: opts.allowDelete,
 			SavedPlan: opts.plan,
 			Warn:      say,
 		})

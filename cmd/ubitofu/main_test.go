@@ -101,6 +101,8 @@ func TestMainExit(t *testing.T) {
 		{name: "unknown flag", args: "reconcile --write", code: 2, stderr: "flag provided but not defined: -write"},
 		{name: "flag before command", args: "--dry-run reconcile", code: 2, stderr: "not defined"},
 		{name: "positional", args: "generate extra", code: 2, stderr: `unexpected argument "extra"`},
+		{name: "removed hold-delete", args: "reconcile --hold-delete a.b", code: 2, stderr: "not defined"},
+		{name: "removed released-delete", args: "reconcile --released-delete a.b", code: 2, stderr: "not defined"},
 		{name: "dry-run on generate", args: "generate --dry-run", code: 2, stderr: "not defined"},
 		{name: "detailed on generate", args: "generate --detailed-exitcode", code: 2, stderr: "not defined"},
 		{name: "allow-delete on generate", args: "generate --allow-delete a.b", code: 2, stderr: "not defined"},

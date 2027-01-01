@@ -488,18 +488,6 @@ func TestReleasingOneDeletionDoesNotReleaseTheNextRun(t *testing.T) {
 	if n := strings.Count(s.read("main.tf"), "resource"); n != 5 || rep.Exit(false) != 3 {
 		t.Errorf("%d groups are left, want 5: exit %d\n%s", n, rep.Exit(false), human(rep))
 	}
-
-	// The same from a checkout that never got the base file.
-	s.put("ubitofu.base.json", `{"version":1,"entries":[]}`)
-	opts = s.options()
-	opts.HoldDelete = []string{"unifi_firewall_group.b", "unifi_firewall_group.gone"}
-	run(t, opts)
-	if code := s.read("main.tf"); strings.Count(code, "resource") != 2 || !strings.Contains(code, `"b"`) {
-		t.Errorf("only b should be held:\n%s", code)
-	}
-	if base := s.read("ubitofu.base.json"); !strings.Contains(base, "unifi_firewall_group.b") || strings.Contains(base, "gone") {
-		t.Error(base)
-	}
 }
 
 func TestDeletionOfAnEditedObject(t *testing.T) {

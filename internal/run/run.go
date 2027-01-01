@@ -17,8 +17,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/zclconf/go-cty/cty"
-
 	"oddparts.dev/ubitofu/internal/base"
 	"oddparts.dev/ubitofu/internal/config"
 	"oddparts.dev/ubitofu/internal/controller"
@@ -48,8 +46,6 @@ type Options struct {
 	TofuEnv     []string // nil inherits
 	DryRun      bool
 	AllowDelete []string
-	HoldDelete  []string    // deletions that an earlier, unmerged run held back
-	Released    []string    // deletions that a person allowed for an earlier, unmerged run
 	SavedPlan   string      // a plan file about to be applied, to check against UniFi
 	Warn        func(error) // failures that do not stop the run
 
@@ -186,9 +182,8 @@ func reconcile(ctx context.Context, opts Options, rep *report.Report) error {
 
 	// Decide, then build every new file in memory.
 	code := newCode(m, schema, plan)
-	captures.Held = append(captures.Held, opts.HoldDelete...)
 	input := merge.Input{
-		Base: captures, AllowDelete: opts.AllowDelete, Released: opts.Released, DeletionLimit: opts.Config.DeletionLimit,
+		Base: captures, AllowDelete: opts.AllowDelete, DeletionLimit: opts.Config.DeletionLimit,
 		Unread: slices.ContainsFunc(types(m), func(typ string) bool { return inv.Unread[typ] != "" }),
 	}
 	input.Objects, input.Unmanaged = objects(code, plan, inv, opts.Config.Site)
@@ -320,8 +315,8 @@ func (c *code) describe(plan tofu.Plan) map[string]report.Object {
 	for _, change := range plan.Changes {
 		var o report.Object
 		for _, side := range []value.Value{change.Live, change.Base, change.Desired} {
-			if name, ok := side.Members()["name"].Cty(); ok && !name.IsNull() && name.Type() == cty.String {
-				o.Name = value.FromCty(name)
+			if _, ok := side.Members()["name"].Text(); ok {
+				o.Name = side.Members()["name"]
 				break
 			}
 		}
@@ -347,7 +342,7 @@ func outputs(opts Options, m *module.Module, editor *edit.Editor, captures *base
 	if err != nil {
 		return out, fmt.Errorf("%s: %w", base.Name, err)
 	}
-	empty, err := (&base.File{Provider: captures.Provider}).Encode()
+	empty, err := (&base.File{}).Encode()
 	if err != nil {
 		return out, fmt.Errorf("%s: %w", base.Name, err)
 	}

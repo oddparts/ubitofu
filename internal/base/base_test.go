@@ -51,7 +51,7 @@ func TestRoundTrip(t *testing.T) {
 		"string":  str("1"),
 		"unicode": str("<lab> & \"é\" ${x}\n"),
 	}
-	f := &File{Provider: "1.2.3"}
+	f := &File{}
 	for name, v := range values {
 		// state differs from every value, so each one is kept
 		f.Record("unifi_network.lab", name, str("old"), v)
@@ -146,6 +146,13 @@ func TestLoad(t *testing.T) {
 	}
 	if got, want := encode(t, f), "{\n  \"version\": 1,\n  \"entries\": []\n}\n"; got != want {
 		t.Errorf("missing file: got %q", got)
+	}
+	legacy, err := Load(write(t, `{"version":1,"provider":"0.119.0","entries":[]}`))
+	if err != nil {
+		t.Fatalf("legacy provider field: %v", err)
+	}
+	if got := encode(t, legacy); strings.Contains(got, "provider") {
+		t.Errorf("legacy provider field re-encoded: %s", got)
 	}
 
 	entry := `{"address":"unifi_network.a","path":"name","was":null,"captured":"` + canary + `"}`

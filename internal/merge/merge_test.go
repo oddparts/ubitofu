@@ -454,8 +454,6 @@ func TestDeletedInUniFiAndChangedInCode(t *testing.T) {
 		check(t, tt.name, lines(Decide(in)), tt.want)
 		in.AllowDelete = []string{addr}
 		check(t, tt.name+", released", lines(Decide(in)), "delete controller_resource_deleted")
-		in.AllowDelete, in.Released = nil, []string{addr}
-		check(t, tt.name+", released before", lines(Decide(in)), tt.want)
 	}
 }
 
@@ -508,21 +506,6 @@ func TestIncompleteListsHoldDeletions(t *testing.T) {
 	// A release does not reach the ones that were not confirmed.
 	got = Decide(Input{Objects: append(deletions(3, 1, "unifi_a"), unproven...), AllowDelete: batch})
 	check(t, "still held", got.Held, "unifi_b.0", "unifi_b.1")
-}
-
-// A release read back from a proposal is not a person looking at this run's lists.
-func TestAnEarlierReleaseNeedsCompleteLists(t *testing.T) {
-	addresses := []string{"unifi_a.0", "unifi_a.1", "unifi_a.2", "unifi_a.3", "unifi_a.4"}
-	in := Input{Objects: deletions(5, 1, "unifi_a"), Released: addresses}
-	check(t, "complete", lines(Decide(in)), slices.Repeat([]string{"delete controller_resource_deleted"}, 5)...)
-	for name, allow := range map[string][]string{"changed code": nil, "same code": addresses} {
-		in.Unread, in.AllowDelete = true, allow
-		got := Decide(in)
-		check(t, name, lines(got), slices.Repeat([]string{"attention deletion_waits"}, 5)...)
-		check(t, name+", held", got.Held, addresses...)
-	}
-	in.Released, in.AllowDelete = nil, addresses
-	check(t, "allowed now", lines(Decide(in)), slices.Repeat([]string{"delete controller_resource_deleted"}, 5)...)
 }
 
 func TestACreateOfWhatUniFiHasNeedsAPerson(t *testing.T) {

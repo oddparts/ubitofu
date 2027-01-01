@@ -59,8 +59,6 @@ type options struct {
 	dryRun           bool
 	detailedExitCode bool
 	allowDelete      []string
-	holdDelete       []string
-	releasedDelete   []string
 	plan             string
 }
 
@@ -113,20 +111,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		flags.BoolVar(&opts.dryRun, "dry-run", false, "reconcile: report without writing")
 		flags.BoolVar(&opts.detailedExitCode, "detailed-exitcode", false, "reconcile: exit 4 when changes are pending; needs --dry-run")
 		flags.StringVar(&opts.plan, "plan", "", "reconcile: also check that UniFi is as it was when this saved plan `file` was made; needs --dry-run")
-		addresses := func(into *[]string) func(string) error {
-			return func(address string) error {
-				if address == "" {
-					return errors.New("empty address")
-				}
-				*into = append(*into, address)
-				return nil
+		flags.Func("allow-delete", "reconcile: allow removing the resource at `address`; repeatable", func(address string) error {
+			if address == "" {
+				return errors.New("empty address")
 			}
-		}
-		flags.Func("allow-delete", "reconcile: allow removing the resource at `address`; repeatable", addresses(&opts.allowDelete))
-		flags.Func("hold-delete", "reconcile: keep the resource at `address` until --allow-delete names it, "+
-			"as after an unmerged run that held it; repeatable", addresses(&opts.holdDelete))
-		flags.Func("released-delete", "reconcile: the resource at `address` was released with --allow-delete in an earlier, unmerged run; "+
-			"needs complete lists, and unchanged code unless --allow-delete names it too; repeatable", addresses(&opts.releasedDelete))
+			opts.allowDelete = append(opts.allowDelete, address)
+			return nil
+		})
 	}
 	help := func(w io.Writer) {
 		_, _ = fmt.Fprint(w, usage)
