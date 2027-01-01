@@ -1,37 +1,22 @@
 __pycache__/
 *.py[cod]
-*.egg-info/
 .venv/
-venv/
 .pytest_cache/
-.mypy_cache/
-.ruff_cache/
 dist/
 build/
-# reconcile plan-prelude scratch (always deleted; belt-and-suspenders)
-ubitofu-reconcile-*.tf
-# generation import scaffold (published transiently under the workdir lock)
-ubitofu-imports.tf
 # tofu working state (never commit real state/plans)
 .terraform/
 *.tfstate
 *.tfstate.*
 tofu.plan
 *.tfplan
-# binary from `go build ./cmd/ubitofu`
+# binaries from `go build ./cmd/...`
 /ubitofu
+/ubitofu-capture
 # local scratch / real-controller output (keep the public repo synthetic-only)
 /scratch/
 /local/
-
-# subagent-driven-development scratch
-.superpowers/
-.coverage
-.ubitofu/
 .claude/settings.local.json
-# mutmut working directory (generated per run, not committed)
-mutants/
-docs/superpowers/
 live-artifacts/
 livetest/artifacts/
 /live-src/

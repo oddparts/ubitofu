@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 James Braid
-# Install the pinned OpenTofu binary into /usr/local/bin. Shared by every CI
-# step whose Python test suite shells out to `tofu` (hcl_writer.tofu_fmt): the
-# test step and both mutation gates, which run the suite under mutmut.
+# Install the pinned OpenTofu binary into /usr/local/bin.
 set -euo pipefail
 TOFU_VERSION="1.12.0"
 

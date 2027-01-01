@@ -6,12 +6,25 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import importlib.util
 import zipfile
 from email.parser import Parser
 from pathlib import Path
 
 import pytest
-from ci import go_release
+
+REPOSITORY = Path(__file__).resolve().parents[1]
+
+
+def _load(name: str):
+    spec = importlib.util.spec_from_file_location(name, REPOSITORY / "ci" / f"{name}.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+go_release = _load("go_release")
 
 
 @pytest.mark.parametrize("tag", ["1.2.3", "v1.2.3-rc1", "v1.2", "main"])
@@ -76,7 +89,7 @@ def test_wheel_installs_the_binary_as_a_script(tmp_path) -> None:
     metadata = Parser().parsestr(contents[f"{info}/METADATA"].decode())
     assert metadata["Name"] == "ubitofu"
     assert metadata["Version"] == "1.2.3"
-    assert metadata["Requires-Python"] == "<3.16,>=3.11"
+    assert metadata["Requires-Python"] == ">=3.11"
     assert metadata["Requires-Dist"] is None
     assert metadata.get_payload().strip()
     rows = [line.split(",") for line in contents[record].decode().splitlines()]

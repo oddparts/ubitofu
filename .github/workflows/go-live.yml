@@ -91,7 +91,7 @@ jobs:
         if: env.PROVIDER_REF != '' || env.SDK_REF != ''
         run: |
           set -euo pipefail
-          released=$(sed -n 's/^PROVIDER_VERSION = "\(.*\)"$/\1/p' tests/controllertest/pins.py)
+          released=$(python3 -c 'import json; print(json.load(open("internal/compat/compat.json"))["provider"])')
           livetest/fetch-source.sh terraform-provider-unifi "${PROVIDER_REF:-v$released}" live-src/provider
           echo "provider=$GITHUB_WORKSPACE/live-src/provider" >> "$GITHUB_OUTPUT"
           if [ -n "$SDK_REF" ]; then

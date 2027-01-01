@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"testing"
 
 	"oddparts.dev/unifi-containers/testkit"
@@ -69,7 +68,10 @@ func setup(m *testing.M) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	var tested struct{ Controllers map[string]string }
+	var tested struct {
+		Controllers map[string]string
+		Provider    string
+	}
 	if err := json.Unmarshal(images, &tested); err != nil {
 		return 0, err
 	}
@@ -77,6 +79,11 @@ func setup(m *testing.M) (int, error) {
 	if l.opts.Image = envOr("UNIFI_LIVE_IMAGE", tested.Controllers[lineName]); l.opts.Image == "" {
 		return 0, errors.New("compat.json has no image for line " + lineName)
 	}
+	if tested.Provider == "" {
+		return 0, errors.New("compat.json has no provider version")
+	}
+	pinnedVersion = tested.Provider
+	providerVersion = pinnedVersion
 	if err := checkoutDirs(); err != nil {
 		return 0, err
 	}
@@ -88,17 +95,6 @@ func setup(m *testing.M) (int, error) {
 		return 0, err
 	}
 	controllers = &testkit.Shared{Options: l.opts, Sites: &sites{}}
-
-	pins, err := os.ReadFile("../tests/controllertest/pins.py")
-	if err != nil {
-		return 0, err
-	}
-	found := regexp.MustCompile(`(?m)^PROVIDER_VERSION = "([^"]+)"`).FindSubmatch(pins)
-	if found == nil {
-		return 0, errors.New("pins.py has no PROVIDER_VERSION")
-	}
-	pinnedVersion = string(found[1])
-	providerVersion = pinnedVersion
 
 	if artifactRoot, err = filepath.Abs(envOr("UNIFI_LIVE_ARTIFACTS", "artifacts")); err != nil {
 		return 0, err

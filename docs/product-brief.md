@@ -73,8 +73,7 @@ ubitofu does not own:
 - Missing prerequisites fail with an actionable instruction. ubitofu does not
   silently alter the surrounding toolchain.
 - Sensitive values stay out of generated HCL, diagnostics, and receipts.
-- CI integrations call the public CLI rather than importing internal Python
-  modules.
+- CI integrations call the public CLI.
 
 ## Scope test
 

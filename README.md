@@ -39,23 +39,21 @@ One object that needs you does not hold up the others.
 
 ## Install
 
-The program described here is not released yet. Build it with the Go version in
-[`go.mod`](go.mod) or later:
+Download a release binary from
+[GitHub Releases](https://github.com/oddparts/ubitofu/releases), install the
+platform wheel with `uv tool install ubitofu` / `pip install ubitofu`, or build
+from source with the Go version in [`go.mod`](go.mod) or later:
 
 ```console
-git clone https://github.com/oddparts/ubitofu.git
-cd ubitofu
-go install ./cmd/ubitofu
+go install oddparts.dev/ubitofu/cmd/ubitofu@latest
 ```
 
 You also need [OpenTofu](https://opentofu.org/docs/intro/install/).
 `ubitofu doctor` says so if yours is too old.
 
-`pip install ubitofu` gives you the 0.11 releases, an earlier Python program
-with other commands. It has
-[its own README](https://github.com/oddparts/ubitofu/blob/v0.11.5/README.md),
-and is the one to use to follow the change of object IDs in an upgrade from
-UniFi Network 10 to 11.
+For upgrading an existing OpenTofu state across UniFi Network 10 to 11 ID
+re-keying, the earlier Python `ubitofu rekey` command remains available in
+[`v0.12.0`](https://github.com/oddparts/ubitofu/releases/tag/v0.12.0).
 
 ## Start with an existing network
 

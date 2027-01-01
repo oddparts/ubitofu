@@ -4,21 +4,27 @@
 package coverage
 
 import (
+	"encoding/json"
 	"os"
 	"slices"
-	"strings"
 	"testing"
 
 	tfjson "github.com/hashicorp/terraform-json"
 )
 
 func TestProviderVersionIsThePinnedOne(t *testing.T) {
-	pins, err := os.ReadFile("../../tests/controllertest/pins.py")
+	data, err := os.ReadFile("../compat/compat.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(pins), "\nPROVIDER_VERSION = \""+ProviderVersion+"\"\n") {
-		t.Errorf("pins.py does not test provider %s", ProviderVersion)
+	var compat struct {
+		Provider string `json:"provider"`
+	}
+	if err := json.Unmarshal(data, &compat); err != nil {
+		t.Fatal(err)
+	}
+	if compat.Provider != ProviderVersion {
+		t.Errorf("compat.json provider is %s, want %s", compat.Provider, ProviderVersion)
 	}
 }
 

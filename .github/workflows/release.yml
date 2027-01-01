@@ -11,7 +11,8 @@ on:
 
 # Releases happen on the GitHub mirror only; the forge pushes tags there.
 jobs:
-  # Publish to PyPI via Trusted Publishing (OIDC) — no API token stored anywhere.
+  # Publish platform wheels wrapping the Go binaries to PyPI via Trusted
+  # Publishing (OIDC) — no API token stored anywhere.
   publish:
     if: >-
       github.server_url == 'https://github.com' &&
@@ -31,20 +32,25 @@ jobs:
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
           fetch-depth: 0
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
-          python-version-file: pyproject.toml
-      - run: pip install -c ci/constraints.txt build
+          go-version-file: go.mod
+          cache: true
       - name: Refuse a tag the cut release workflow did not make
         env:
           GITHUB_TOKEN: ${{ github.token }}
           TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-        run: python ci/release.py check-tag "$TAG"
-      - run: python -m build
+        run: python3 ci/release.py check-tag "$TAG"
+      - name: Build release binaries and wheels
+        env:
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: python3 ci/go_release.py "$TAG" dist
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist/wheels/
 
-  # A GitHub release for the tag, with the wheel and sdist attached and the
-  # tag's CHANGELOG section as its notes.
+  # A GitHub release for the tag, with static binaries, SHA256SUMS, wheels,
+  # and the tag's CHANGELOG section as its notes.
   github-release:
     if: github.server_url == 'https://github.com' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
@@ -54,24 +60,26 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0 }
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
-          python-version-file: pyproject.toml
-      - run: pip install -c ci/constraints.txt build
+          go-version-file: go.mod
+          cache: true
       - name: Refuse a tag the cut release workflow did not make
         env:
           GITHUB_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: python ci/release.py check-tag "$TAG"
-      - run: python -m build
-      - name: Check the distributions install
+        run: python3 ci/release.py check-tag "$TAG"
+      - name: Build release binaries and wheels
+        env:
+          TAG: ${{ github.ref_name }}
+        run: python3 ci/go_release.py "$TAG" dist
+      - name: Check the Linux wheel installs
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
-          python -m venv /tmp/wheel-install
-          /tmp/wheel-install/bin/python -m pip install dist/*.whl
-          /tmp/wheel-install/bin/python -c 'import tree_sitter, tree_sitter_hcl'
-          python -m venv /tmp/sdist-install
-          /tmp/sdist-install/bin/python -m pip install dist/*.tar.gz
-          /tmp/sdist-install/bin/python -c 'import tree_sitter, tree_sitter_hcl'
+          python3 -m venv /tmp/wheel-install
+          /tmp/wheel-install/bin/python -m pip install dist/wheels/ubitofu-*-manylinux_*_x86_64.whl
+          test "$(/tmp/wheel-install/bin/ubitofu --version)" = "ubitofu $TAG"
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -82,8 +90,8 @@ jobs:
             on
           ' CHANGELOG.md > notes.md
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/*.whl dist/*.tar.gz --clobber
+            gh release upload "$TAG" dist/ubitofu_* dist/SHA256SUMS dist/wheels/*.whl --clobber
           else
-            gh release create "$TAG" dist/*.whl dist/*.tar.gz \
+            gh release create "$TAG" dist/ubitofu_* dist/SHA256SUMS dist/wheels/*.whl \
               --verify-tag --title "$TAG" --notes-file notes.md
           fi

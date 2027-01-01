@@ -4,7 +4,7 @@
     "local>infra/renovate-config"
   ],
   "enabledManagers": [
-    "pep621",
+    "gomod",
     "pep723",
     "github-actions",
     "custom.regex"
@@ -16,40 +16,6 @@
     "at any time"
   ],
   "packageRules": [
-    {
-      "description": "Python dependency updates merge on their own once the forge tests pass on the oldest and newest supported Python and every supported Python has wheels. One that changes a runtime requirement stages its own release on the branch, which the cut release workflow tags after merge. Containerbase installs uv with pip, so its Python comes first.",
-      "matchManagers": [
-        "pep621"
-      ],
-      "automerge": true,
-      "dependencyDashboardApproval": false,
-      "postUpgradeTasks": {
-        "commands": [
-          "uv run ci/release.py stage"
-        ],
-        "fileFilters": [
-          "CHANGELOG.md",
-          "pyproject.toml"
-        ],
-        "executionMode": "branch",
-        "installTools": {
-          "python": {},
-          "uv": {}
-        }
-      }
-    },
-    {
-      "description": "A new CPython widens the supported range; the default strategy replaced it and dropped every older version. The wheel check holds the pull request red until the compiled dependencies publish wheels for it, so rebase it whenever main moves, such as when that dependency update lands.",
-      "matchManagers": [
-        "pep621"
-      ],
-      "matchDepTypes": [
-        "requires-python"
-      ],
-      "rangeStrategy": "widen",
-      "groupName": "supported Python",
-      "rebaseWhen": "behind-base-branch"
-    },
     {
       "description": "The tested OpenTofu line is 1.12.x.",
       "matchDepNames": [

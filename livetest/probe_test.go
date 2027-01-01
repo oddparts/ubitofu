@@ -18,8 +18,7 @@ import (
 	"testing"
 )
 
-// endpoints are every collection ubitofu lists, and whether no Python read ever
-// proved its path: internal/policy and internal/coverage name the same.
+// endpoints are every collection ubitofu lists; internal/policy and internal/coverage name the same.
 var endpoints = []string{
 	"rest/account", "rest/channelplan", "rest/dhcpoption", "rest/dpiapp", "rest/dpigroup", "rest/dynamicdns", //nolint:misspell // the controller's path
 	"rest/firewallgroup", "rest/firewallrule", "rest/hotspot2conf", "rest/hotspotop", "rest/hotspotpackage",
