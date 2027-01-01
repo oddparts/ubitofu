@@ -56,7 +56,6 @@ type options struct {
 	format           string
 	output           string
 	timeout          time.Duration
-	verbose          bool
 	dryRun           bool
 	detailedExitCode bool
 	allowDelete      []string
@@ -105,7 +104,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if command != "init" && command != "doctor" {
 		flags.StringVar(&opts.format, "format", "human", "report format: human or json")
 		flags.StringVar(&opts.output, "output", "-", "report `file`, - for standard output")
-		flags.BoolVar(&opts.verbose, "verbose", false, "say more")
 	}
 	flags.BoolVar(&showVersion, "version", false, "print the version and exit")
 	if command == "init" {

@@ -10,9 +10,8 @@ build/
 *.tfstate.*
 tofu.plan
 *.tfplan
-# binaries from `go build ./cmd/...`
+# binary from `go build ./cmd/ubitofu`
 /ubitofu
-/ubitofu-capture
 # local scratch / real-controller output (keep the public repo synthetic-only)
 /scratch/
 /local/

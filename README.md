@@ -91,9 +91,6 @@ git diff
 Commit the result before the next `tofu apply`, together with
 `ubitofu.base.json`, where ubitofu remembers what it has captured.
 
-To run this every hour and get pull requests, use
-[the capture workflow](docs/capture.md) for GitHub and Forgejo Actions.
-
 ## What it cannot capture
 
 ubitofu lists what it did not capture in `COVERAGE.md`, next to your code: types

@@ -149,9 +149,6 @@ git diff
 Commit what it wrote before the next `tofu apply`. An apply of old code undoes
 what someone changed in UniFi.
 
-When you trust it, let [the capture workflow](capture.md) do this every hour and
-open pull requests.
-
 ## 6. Apply from code, when you are ready
 
 You need a second key for this, from an admin that can write. Keep it apart from

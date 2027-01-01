@@ -1,10 +1,9 @@
-# Runs the commands of docs/trial.md as a reader would (trial/run-guide.sh), then
-# the capture-to-merge loop against a throwaway forge (trial/run-capture.sh).
+# Runs the commands of docs/trial.md as a reader would (trial/run-guide.sh).
 name: trial
 
 on:
   pull_request:
-    paths: [docs/trial.md, "trial/**", "cmd/ubitofu-capture/**", .github/workflows/trial.yml]
+    paths: [docs/trial.md, "trial/**", .github/workflows/trial.yml]
   schedule:
     - cron: "47 3 * * *"
   workflow_dispatch:
@@ -43,7 +42,7 @@ jobs:
         run: sudo bash ci/install-tofu.sh
       - name: Install ubitofu
         run: |
-          go install ./cmd/ubitofu ./cmd/ubitofu-capture
+          go install ./cmd/ubitofu
           go env GOPATH | sed 's|$|/bin|' >> "$GITHUB_PATH"
       - name: Build the unreleased provider
         if: env.PROVIDER_REF != 'release'
@@ -59,5 +58,3 @@ jobs:
           echo "PROVIDER_BIN=$RUNNER_TEMP/terraform-provider-unifi" >> "$GITHUB_ENV"
       - name: Run the guide
         run: trial/run-guide.sh
-      - name: Run the capture loop
-        run: trial/run-capture.sh

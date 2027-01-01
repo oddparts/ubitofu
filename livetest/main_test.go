@@ -40,7 +40,6 @@ var (
 	lineName        string
 	controllers     *testkit.Shared
 	ubitofuBin      string
-	captureBin      string
 	artifactRoot    string
 	pinnedVersion   string // the release ubitofu is tested with
 	providerVersion string // what the tests run: that, or a build of providerDir
@@ -106,12 +105,11 @@ func setup(m *testing.M) (int, error) {
 	defer func() { _ = os.RemoveAll(tmp) }()
 
 	ubitofuBin = filepath.Join(tmp, "ubitofu")
-	captureBin = filepath.Join(tmp, "ubitofu-capture")
 	root, err := filepath.Abs("..")
 	if err != nil {
 		return 0, err
 	}
-	if err := goBuild(tmp, root, "-o", tmp+string(filepath.Separator), "./cmd/ubitofu", "./cmd/ubitofu-capture"); err != nil {
+	if err := goBuild(tmp, root, "-o", ubitofuBin, "./cmd/ubitofu"); err != nil {
 		return 0, fmt.Errorf("build ubitofu: %w", err)
 	}
 	if err := setupProvider(tmp); err != nil {
