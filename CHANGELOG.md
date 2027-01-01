@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0] - 2027-01-01
+
+### Breaking Changes
+
+- Removed the legacy Python implementation (`src/ubitofu/`) and shipped
+  `ubitofu` solely as a static Go binary (published as GitHub Release binaries
+  and PyPI platform wheels for Linux and macOS on amd64/arm64). `pip install` /
+  `uvx ubitofu` continue to install the `ubitofu` command without a Python
+  runtime implementation.
+- Removed the `ubitofu-capture` helper binary and forge-specific capture loop.
+  `ubitofu` is now a single standalone CLI (`init`, `doctor`, `reconcile`,
+  `generate`); automation wrappers call `ubitofu reconcile` directly.
+
+### Changed
+
+- Updated tested compatibility pins to
+  `registry.terraform.io/oddparts/unifi 0.119.1`, Go `1.27.5`, OpenTofu
+  `1.12.16`, and UniFi Network 11 baseline `11.1.69-uos6.0.24-seeded`.
+
+### Fixed
+
+- `ubitofu generate --output FILE` now writes atomically with `0600`
+  permissions, refuses symlinks and workdir file collisions, and preserves any
+  existing output file if generation fails.
+- Properly URL-escape non-default UniFi site names in controller API paths and
+  point removed-command hints at the `v0.12.0` release.
+
 ## [0.12.0] - 2026-12-31
 
 ### Added
@@ -673,7 +700,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   HCL for the `ubiquiti-community/unifi` provider. Plan-only and re-runnable. Plaintext
   secrets are never written to files.
 
-[Unreleased]: https://github.com/oddparts/ubitofu/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/oddparts/ubitofu/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/oddparts/ubitofu/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/oddparts/ubitofu/compare/v0.11.5...v0.12.0
 [0.11.5]: https://github.com/oddparts/ubitofu/compare/v0.11.4...v0.11.5
 [0.11.4]: https://github.com/oddparts/ubitofu/compare/v0.11.3...v0.11.4

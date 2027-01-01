@@ -12,7 +12,7 @@ import (
 )
 
 // ProviderVersion is the provider release the tests run.
-const ProviderVersion = "0.119.0"
+const ProviderVersion = "0.119.1"
 
 // Attributes is every attribute of a resource schema by dotted path, and whether
 // code can set it.
