@@ -53,9 +53,7 @@ gets the version `999.0.0-g<commit>`. The first lines of the log name the
 commits, and every `tofu init` checks that it installed that build. The
 `go-live` workflow does the same for its `provider_ref` and `sdk_ref` inputs,
 and every night for the main branches of all three. It reads the other two
-repositories from GitHub. To test a commit that is not there yet, run
-`livetest/push-source.sh <checkout> <commit>` and give the workflow the
-`live-src/` branch it prints.
+repositories from GitHub.
 
 A night that passed on every controller proposes `compat.json`, which lists the
 controller images and the versions of all three it tested. One pull request is
