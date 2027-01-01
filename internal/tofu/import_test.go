@@ -6,10 +6,14 @@ package tofu
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"testing"
 
 	tfjson "github.com/hashicorp/terraform-json"
@@ -187,4 +191,49 @@ func TestReadImportsRequiredSecret(t *testing.T) {
 			t.Errorf("%s refused with %q, want %q", address, got, want)
 		}
 	}
+}
+
+func TestWriteImportFileFallbackAndExisting(t *testing.T) {
+	payload := []byte(importMarker + "import {}\n")
+
+	for _, linkErr := range []error{syscall.EPERM, syscall.ENOTSUP} {
+		t.Run(linkErr.Error(), func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, importFile)
+			err := writeImportFile(dir, path, payload, func(string, string) error {
+				return &os.LinkError{Op: "link", Err: linkErr}
+			})
+			if err != nil {
+				t.Fatalf("fallback failed: %v", err)
+			}
+			got, err := os.ReadFile(path)
+			if err != nil || string(got) != string(payload) {
+				t.Fatalf("got %q, %v", got, err)
+			}
+			// Must refuse to overwrite an existing file on fallback too.
+			err = writeImportFile(dir, path, []byte("overwrite"), func(string, string) error {
+				return &os.LinkError{Op: "link", Err: linkErr}
+			})
+			if !errors.Is(err, fs.ErrExist) {
+				t.Fatalf("expected ErrExist, got %v", err)
+			}
+			if after, _ := os.ReadFile(path); string(after) != string(payload) {
+				t.Errorf("existing file overwritten: %q", after)
+			}
+		})
+	}
+
+	t.Run("refuses existing via link", func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, importFile)
+		if err := os.WriteFile(path, []byte("keep"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeImportFile(dir, path, payload, os.Link); !errors.Is(err, fs.ErrExist) {
+			t.Fatalf("expected ErrExist, got %v", err)
+		}
+		if got, _ := os.ReadFile(path); string(got) != "keep" {
+			t.Errorf("existing file changed: %q", got)
+		}
+	})
 }

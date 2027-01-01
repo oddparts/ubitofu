@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
@@ -216,19 +217,9 @@ func (r *Runner) planImports(ctx context.Context, schema Schema, imports []Impor
 		body.SetAttributeTraversal("to", to)
 		body.SetAttributeValue("id", cty.StringVal(i.ID))
 	}
-	// Linked into place, so the file is never seen without its marker and never
-	// replaces one that is there.
-	temp, err := os.CreateTemp(r.dir, ".ubitofu-tmp-*")
-	if err != nil {
-		return Plan{}, err
-	}
-	defer func() { _ = os.Remove(temp.Name()) }()
-	_, err = temp.Write(append([]byte(importMarker), f.Bytes()...))
-	if err := errors.Join(err, temp.Close()); err != nil {
-		return Plan{}, err
-	}
+	data := append([]byte(importMarker), f.Bytes()...)
 	path := filepath.Join(r.dir, importFile)
-	if err := os.Link(temp.Name(), path); err != nil {
+	if err := writeImportFile(r.dir, path, data, os.Link); err != nil {
 		return Plan{}, err
 	}
 	defer func() { _ = os.Remove(path) }()
@@ -236,6 +227,38 @@ func (r *Runner) planImports(ctx context.Context, schema Schema, imports []Impor
 	return r.plan(ctx, schema, func(dir string) []string {
 		return []string{"-json", "-generate-config-out=" + filepath.Join(dir, "generated.tf")}
 	})
+}
+
+// writeImportFile creates path exclusively, falling back from hardlink when the
+// filesystem refuses links (e.g. VirtioFS, 9p, FUSE, exFAT).
+func writeImportFile(dir, path string, data []byte, link func(string, string) error) error {
+	temp, err := os.CreateTemp(dir, ".ubitofu-tmp-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(temp.Name()) }()
+	_, err = temp.Write(data)
+	if err := errors.Join(err, temp.Close()); err != nil {
+		return err
+	}
+	err = link(temp.Name(), path)
+	if err == nil || errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	if !errors.Is(err, syscall.EPERM) && !errors.Is(err, syscall.ENOTSUP) &&
+		!errors.Is(err, syscall.ENOSYS) && !errors.Is(err, errors.ErrUnsupported) {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, werr := f.Write(data)
+	if err := errors.Join(werr, f.Close()); err != nil {
+		_ = os.Remove(path)
+		return err
+	}
+	return nil
 }
 
 // removeImportFile removes what a killed run left, and nothing else.
