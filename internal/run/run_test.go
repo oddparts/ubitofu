@@ -1409,15 +1409,19 @@ type stubRunner struct {
 }
 
 func (r *stubRunner) Schema(context.Context) (tofu.Schema, error) { return r.schema, nil }
+
 func (r *stubRunner) Plan(context.Context, tofu.Schema) (tofu.Plan, error) {
 	return r.plan, nil
 }
+
 func (r *stubRunner) Saved(context.Context, tofu.Schema, string) (tofu.Plan, error) {
 	return tofu.Plan{}, nil
 }
+
 func (r *stubRunner) ReadImports(context.Context, tofu.Schema, []tofu.Import) (map[string]tofu.Read, error) {
 	return nil, nil
 }
+
 func (r *stubRunner) Close() error { r.closed = true; return nil }
 
 func TestPluggableRunner(t *testing.T) {
