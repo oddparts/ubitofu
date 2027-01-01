@@ -1,6 +1,6 @@
 module oddparts.dev/ubitofu/livetest
 
-go 1.27.4
+go 1.27.5
 
 require (
 	oddparts.dev/unifi-containers/testkit v0.0.0-20261231213720-8cd8fe9ee10d

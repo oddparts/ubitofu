@@ -1,6 +1,6 @@
 module oddparts.dev/ubitofu
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/hashicorp/hcl/v2 v2.24.0
