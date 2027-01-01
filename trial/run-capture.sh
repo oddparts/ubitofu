@@ -11,6 +11,11 @@ W=$(mktemp -d)
 # clean-up removes only what this one made.
 run=$$-$RANDOM
 export COMPOSE_PROJECT_NAME=unifi-trial-$run UNIFI_PORT=$((20000 + RANDOM % 5000))
+if [ -f /.dockerenv ]; then
+  UNIFI_HOST=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{if .Gateway}}{{println .Gateway}}{{end}}{{end}}' "$(hostname)" 2>/dev/null | head -n 1)
+  [ -n "$UNIFI_HOST" ] || UNIFI_HOST=$(ip route show default 2>/dev/null | awk '{print $3; exit}')
+fi
+export UNIFI_HOST=${UNIFI_HOST:-127.0.0.1}
 forge_port=$((UNIFI_PORT + 5000)) forge=
 trap '[ -z "$forge" ] || docker rm -fv "$forge" >/dev/null 2>&1 || true; docker compose -f "$root/trial/compose.yaml" down -v >/dev/null 2>&1 || true; rm -rf "$W"' EXIT
 trap 'echo "failed at line $LINENO"' ERR
@@ -28,11 +33,11 @@ export UNIFI_USERNAME=admin UNIFI_PASSWORD=unifi-containers-seeded
 export GIT_AUTHOR_NAME=person GIT_AUTHOR_EMAIL=person@example.test GIT_COMMITTER_NAME=person GIT_COMMITTER_EMAIL=person@example.test
 
 say "Forgejo"
-forge=$(docker create --name ubitofu-forge-$run -p 127.0.0.1:$forge_port:3000 -e FORGEJO__security__INSTALL_LOCK=true \
-  -e FORGEJO__database__DB_TYPE=sqlite3 -e FORGEJO__server__ROOT_URL=http://127.0.0.1:$forge_port/ \
+forge=$(docker create --name ubitofu-forge-$run -p "$UNIFI_HOST:$forge_port:3000" -e FORGEJO__security__INSTALL_LOCK=true \
+  -e FORGEJO__database__DB_TYPE=sqlite3 -e "FORGEJO__server__ROOT_URL=http://$UNIFI_HOST:$forge_port/" \
   codeberg.org/forgejo/forgejo:17.0.3-rootless)
 docker start "$forge" >/dev/null
-F=http://127.0.0.1:$forge_port/api/v1
+F=http://$UNIFI_HOST:$forge_port/api/v1
 for _ in $(seq 60); do curl -fsS $F/version 2>/dev/null && break; sleep 2; done
 for u in owner bot; do docker exec "$forge" forgejo admin user create --username $u --password "$(openssl rand -hex 12)" --email $u@example.test --must-change-password=false >/dev/null; done
 tok() { docker exec "$forge" forgejo admin user generate-access-token --username $1 --token-name t --raw --scopes write:repository,write:user | tail -1; }
@@ -46,16 +51,16 @@ cd "$root/trial"; docker compose up -d --wait 2>&1 | tail -2
 connected() { docker compose logs devices | grep 'devices connected' >/dev/null; }
 for _ in $(seq 120); do connected && break; sleep 5; done
 connected || { docker compose ps -a; docker compose logs --tail 40 devices; echo "the devices never connected"; exit 1; }
-A=https://localhost:$UNIFI_PORT/api; J=$W/cookies
+A=https://$UNIFI_HOST:$UNIFI_PORT/api; J=$W/cookies
 curl -sk -c $J -H 'Content-Type: application/json' -d "{\"username\":\"admin\",\"password\":\"$UNIFI_PASSWORD\"}" -o /dev/null $A/login
 ui() { local me=$1 p=$2; shift 2; curl -fsSk -b $J -H 'Content-Type: application/json' -X $me "$A/s/default/$p" "$@"; }
 ui GET stat/device | jq -r '.data[]|[.model,.name,._id]|@tsv'
 
 say "Baseline in the repository"
-cd "$W"; ubitofu init --dir net --url https://localhost:$UNIFI_PORT --username admin --insecure; cd net
+cd "$W"; ubitofu init --dir net --url "https://$UNIFI_HOST:$UNIFI_PORT" --username admin --insecure; cd net
 tofu init -no-color >/dev/null; ubitofu generate | tail -5; tofu apply -auto-approve -no-color | tail -2
 git init -q -b main; git add .; git status --short; git commit -qm 'capture the network'
-git remote add origin http://127.0.0.1:$forge_port/owner/net.git
+git remote add origin "http://$UNIFI_HOST:$forge_port/owner/net.git"
 person() { git -c "http.extraheader=AUTHORIZATION: basic $(printf 'owner:%s' $OWNER | base64 -w0)" "$@"; }
 person push -q origin main
 sync() { git reset -q --hard; git clean -fdq; person fetch -q --prune origin; git reset -q --hard origin/main; }
