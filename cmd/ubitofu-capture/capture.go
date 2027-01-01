@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -564,7 +565,7 @@ func readController(connect connector) func(context.Context, config.Config) (con
 		}
 		api, _, err := connect(ctx, &cfg)
 		if err == nil {
-			err = api.Do(ctx, http.MethodGet, "api/s/"+cfg.Site+"/stat/sysinfo", nil, &answer)
+			err = api.Do(ctx, http.MethodGet, "api/s/"+url.PathEscape(cfg.Site)+"/stat/sysinfo", nil, &answer)
 		}
 		if err != nil || len(answer.Data) == 0 || answer.Data[0].Version == "" {
 			if err != nil {

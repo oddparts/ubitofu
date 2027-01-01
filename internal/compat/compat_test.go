@@ -95,4 +95,21 @@ func TestController(t *testing.T) {
 	if _, err := Controller(t.Context(), refused, "default"); err == nil || !strings.Contains(err.Error(), "403") {
 		t.Error(err)
 	}
+	var gotPath string
+	if _, err := Controller(t.Context(), pathCheck{&gotPath, `{"data":[{"version":"` + tested[1] + `"}]}`}, "a/b?"); err != nil || gotPath != "api/s/a%2Fb%3F/stat/sysinfo" {
+		t.Errorf("path = %q, err = %v", gotPath, err)
+	}
+}
+
+type pathCheck struct {
+	path *string
+	body string
+}
+
+func (p pathCheck) Do(_ context.Context, _, path string, _, out any) error {
+	*p.path = path
+	if raw, ok := out.(*json.RawMessage); ok {
+		*raw = json.RawMessage(p.body)
+	}
+	return nil
 }

@@ -118,6 +118,8 @@ func TestMainExit(t *testing.T) {
 		{name: "command version", args: "generate --version", stdout: "ubitofu dev\n"},
 		{name: "missing config", args: "reconcile --config none.toml", code: 2, stderr: "config: open none.toml"},
 		{name: "bad config", args: "generate --config bad.toml", code: 2, stderr: "single quotes"},
+		{name: "output collides config", args: "reconcile --output ubitofu.toml", code: 2, stderr: "collides with --config"},
+		{name: "output collides tf", args: "reconcile --output main.tf", code: 2, stderr: "collides with workdir-managed"},
 		{name: "done", mode: "clean", args: "generate"},
 		{name: "options arrive", mode: "echo", args: "reconcile --allow-delete a.b --allow-delete c.d --format json --output r.json", stdout: "a.b,c.d json r.json\n"},
 		{name: "pending", mode: "pending", args: "reconcile --dry-run"},

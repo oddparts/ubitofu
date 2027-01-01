@@ -788,3 +788,28 @@ func TestBodyKeepsUniFisTextInert(t *testing.T) {
 		t.Errorf("a name can leave the code block:\n%s", body)
 	}
 }
+
+func TestForgeStatusesPrefersFirstNonEmpty(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("page") != "1" {
+			_, _ = io.WriteString(w, "[]")
+			return
+		}
+		_, _ = io.WriteString(w, `[
+			{"id": 1, "context": "ci/both", "state": "success", "status": "success"},
+			{"id": 2, "context": "ci/forgejo", "status": "pending"},
+			{"id": 3, "context": "ci/github", "state": "failure"}
+		]`)
+	}))
+	defer srv.Close()
+	f := forge{api: srv.URL, repo: "me/net", token: "tok"}
+	got, err := f.statuses(t.Context(), "deadbeef")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, want := range map[string]string{"ci/both": "success", "ci/forgejo": "pending", "ci/github": "failure"} {
+		if got[k] != want {
+			t.Errorf("%s = %q, want %q", k, got[k], want)
+		}
+	}
+}

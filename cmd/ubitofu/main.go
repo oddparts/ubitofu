@@ -165,7 +165,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case command == "":
 		return misuse("expected a command first: init, doctor, reconcile or generate")
 	case slices.Contains([]string{"rekey", "check", "inspect", "health"}, command):
-		return misuse("%s was removed; the 0.11 releases still have it", command)
+		return misuse("%s was removed; the v0.12.0 release still has it", command)
 	case !slices.Contains([]string{"init", "doctor", "reconcile", "generate"}, command):
 		return misuse("unknown command %q", command)
 	case flags.NArg() > 0:
@@ -200,6 +200,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	cfg, err := config.Load(opts.configPath, os.LookupEnv)
 	if err != nil {
 		return fail(exitUsage, "config: %v", err)
+	}
+	if _, err := validateOutput(opts, cfg); err != nil {
+		return fail(exitUsage, "output: %v", err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, opts.timeout)
 	defer cancel()

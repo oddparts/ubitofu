@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -58,7 +59,7 @@ func Controller(ctx context.Context, api controller.Doer, site string) (string, 
 			Version string `json:"version"`
 		} `json:"data"`
 	}
-	if err = api.Do(ctx, http.MethodGet, "api/s/"+site+"/stat/sysinfo", nil, &body); err == nil {
+	if err = api.Do(ctx, http.MethodGet, "api/s/"+url.PathEscape(site)+"/stat/sysinfo", nil, &body); err == nil {
 		err = json.Unmarshal(body, &answer)
 	}
 	if err != nil || len(answer.Data) == 0 || answer.Data[0].Version == "" {

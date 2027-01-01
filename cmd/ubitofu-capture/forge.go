@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -153,7 +154,7 @@ func (f forge) statuses(ctx context.Context, sha string) (map[string]string, err
 		}
 		for _, s := range list {
 			if s.ID >= newest[s.Context] {
-				newest[s.Context], states[s.Context] = s.ID, s.State+s.Status
+				newest[s.Context], states[s.Context] = s.ID, cmp.Or(s.State, s.Status)
 			}
 		}
 		if len(list) == 0 {
