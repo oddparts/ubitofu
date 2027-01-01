@@ -44,7 +44,7 @@ UOS_BUILD = "6.0.24-2"  # git tag uos-network10/6.0.24-2
 # from one tag. The binary carries its matching image reference compiled in,
 # so pinning the version pins both halves and neither can float. No digest:
 # a unifi-emu release tag is immutable, never rebuilt in place.
-EMU_VERSION = "0.7.0"
+EMU_VERSION = "0.8.0"
 
 # unifi-network:10.6.109-seeded
 SEEDED_DIGEST = "sha256:064952461b435a4fca25f7fb3435d67bc9ed2f5efbce983fae4dfbc41c5b7c74"
@@ -118,7 +118,7 @@ PROVIDER_SOURCE = "registry.terraform.io/oddparts/unifi"
 # 0.118.2 and 0.118.3 fix unifi_device writes of port_override blocks and
 # radio_table entries that failed the apply. A tag is not enough to move
 # this pin; `tofu init` installs only what the registry lists.
-PROVIDER_VERSION = "0.118.3"
+PROVIDER_VERSION = "0.119.0"
 # The release sites ran before Network 11. The scenario that rekeys state an
 # older release wrote adopts with this one, then moves to PROVIDER_VERSION.
 PROVIDER_UPGRADE_FROM_VERSION = "0.114.0"

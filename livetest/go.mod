@@ -3,8 +3,8 @@ module oddparts.dev/ubitofu/livetest
 go 1.27.4
 
 require (
-	oddparts.dev/unifi-containers/testkit v0.0.0-20261228140331-5ae922df2b0f
-	oddparts.dev/unifi-emu v0.7.0
+	oddparts.dev/unifi-containers/testkit v0.0.0-20261231213720-8cd8fe9ee10d
+	oddparts.dev/unifi-emu v0.8.0
 )
 
 require (

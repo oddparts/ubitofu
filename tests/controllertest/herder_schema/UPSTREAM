@@ -1,4 +1,4 @@
 repository: github.com/oddparts/unifi-emu
-tag: v0.7.0
-commit: ae204cc4e58b1fe50ab8023a465f10ca3f2b642a
+tag: v0.8.0
+commit: 93ccce9b08e6ae9c438d0acd9fa2deb9ca04bbdf
 path: herder/schema
