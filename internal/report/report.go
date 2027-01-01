@@ -13,8 +13,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/zclconf/go-cty/cty"
-
 	"oddparts.dev/ubitofu/internal/coverage"
 	"oddparts.dev/ubitofu/internal/edit"
 	"oddparts.dev/ubitofu/internal/merge"
@@ -215,8 +213,8 @@ func (r Report) item(address, typ, importID, path, reason string) item {
 		i.Address = &address
 		o := r.Objects[address]
 		i.File, i.Line = o.File, o.Line
-		if name, ok := o.Name.Cty(); ok && !name.IsNull() && name.Type() == cty.String {
-			i.Name = name.AsString()
+		if name, ok := o.Name.Text(); ok {
+			i.Name = name
 		}
 	}
 	return i
@@ -321,8 +319,7 @@ func (r Report) findings() []finding {
 	return out
 }
 
-// JSON renders the machine output, with every item. It keeps every field the
-// Python releases wrote, so the version stays 1.
+// JSON renders the machine output, with every item.
 func (r Report) JSON() ([]byte, error) {
 	d := document{Schema: "dev.ubitofu.receipt", Version: 1}
 	items := r.items()

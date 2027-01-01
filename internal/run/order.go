@@ -99,11 +99,11 @@ func ordered(rules []rule, order value.Value) []rule {
 	var listed []rule
 	for _, side := range []string{"before_predefined_ids", "after_predefined_ids"} {
 		for _, element := range order.Members()[side].Elements() {
-			id, _ := element.Cty()
-			if id.IsNull() || id.Type() != cty.String {
+			id, ok := element.Text()
+			if !ok {
 				continue
 			}
-			if r, ok := byID[id.AsString()]; ok {
+			if r, ok := byID[id]; ok {
 				r.listed = true
 				listed = append(listed, r)
 				delete(byID, r.id)

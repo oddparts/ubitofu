@@ -210,11 +210,16 @@ func (r *reader) unread(types []policy.Policy, err error) {
 	}
 }
 
+// NormalizeMAC returns mac in lowercase colon-separated form.
+func NormalizeMAC(mac string) string {
+	return strings.ToLower(strings.ReplaceAll(mac, "-", ":"))
+}
+
 // DeviceGone asks for one device. The provider finds a device in the same list
 // that Read reads, so a list that lacks one is no second opinion.
 func (c Client) DeviceGone(ctx context.Context, mac string) (bool, error) {
 	r := reader{Client: c}
-	mac = strings.ToLower(strings.ReplaceAll(mac, "-", ":"))
+	mac = NormalizeMAC(mac)
 	path := r.path("stat/device/"+url.PathEscape(mac), "")
 	var body json.RawMessage
 	err := c.API.Do(ctx, http.MethodGet, path, nil, &body)

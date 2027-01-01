@@ -150,8 +150,8 @@ func (c *code) settings(change tofu.Change, keys map[string]string) (omitted, ig
 		walk(side, "", "", nil, keys, func(path string, at []edit.Step, _ value.Value) {
 			steps[path] = at
 			// What cannot be read counts as written: the edit then says why not.
-			computed, _ := schemaAt(c.schema[change.Type], at)
-			if computed || declared != nil && !slices.ContainsFunc(declared, func(b *hclsyntax.Body) bool { return c.written(b, at) }) {
+			if schemaAt(c.schema[change.Type], at).computed ||
+				declared != nil && !slices.ContainsFunc(declared, func(b *hclsyntax.Body) bool { return c.written(b, at) }) {
 				omitted[path] = true
 			}
 		})
@@ -181,17 +181,22 @@ func (c *code) unresolved(change tofu.Change, keys map[string]string) map[string
 		return slices.ContainsFunc(v.Elements(), func(e value.Value) bool { return given(e, at) })
 	}
 	walk(change.Desired, "", "", nil, keys, func(path string, steps []edit.Step, v value.Value) {
-		var at []string
-		for _, step := range steps {
-			if step.Key == "" {
-				at = append(at, step.Name)
-			}
-		}
+		at := stepNames(steps)
 		if v.Kind() == value.KindList && keys[strings.Join(at, ".")] == "" && given(v, at) {
 			out[path] = true
 		}
 	})
 	return out
+}
+
+func stepNames(steps []edit.Step) []string {
+	var names []string
+	for _, step := range steps {
+		if step.Key == "" {
+			names = append(names, step.Name)
+		}
+	}
+	return names
 }
 
 // unproven finds the secrets that a pending import would write from a write-only
@@ -210,7 +215,7 @@ func (c *code) unproven(change tofu.Change, keys map[string]string) map[string]b
 		}
 		at = slices.Clone(at)
 		at[len(at)-1].Name += "_wo"
-		if !c.writeOnly(change.Type, at) {
+		if !schemaAt(c.schema[change.Type], at).writeOnly {
 			return
 		}
 		// JSON does not tell whether the code gives it.
@@ -224,17 +229,6 @@ func (c *code) unproven(change tofu.Change, keys map[string]string) map[string]b
 		}
 	})
 	return out
-}
-
-func (c *code) writeOnly(typ string, at []edit.Step) bool {
-	var names []string
-	for _, step := range at {
-		if step.Key == "" {
-			names = append(names, step.Name)
-		}
-	}
-	a := tofu.Attribute(c.schema[typ], names)
-	return a != nil && a.WriteOnly
 }
 
 // input is the secret in the variable that a setting reads, or Unknown if the
@@ -424,42 +418,45 @@ func ignoredPath(expr hclsyntax.Expression) string {
 	return path
 }
 
+type schemaInfo struct{ computed, set, writeOnly bool }
+
 // schemaAt says whether only the provider sets the setting at path or one above
-// it, and whether the setting is a set.
-func schemaAt(block *tfjson.SchemaBlock, path []edit.Step) (computed, set bool) {
+// it, whether it is a set, and whether it is write-only.
+func schemaAt(block *tfjson.SchemaBlock, path []edit.Step) schemaInfo {
 	if block == nil {
-		return false, false
+		return schemaInfo{}
 	}
+	var info schemaInfo
 	attributes, blocks := block.Attributes, block.NestedBlocks
 	for _, step := range path {
 		if step.Key != "" {
 			continue
 		}
-		set = false
+		info.set, info.writeOnly = false, false
 		if a := attributes[step.Name]; a != nil {
-			computed = computed || a.Computed && !a.Optional && !a.Required
-			set = a.AttributeType.IsSetType()
+			info.computed = info.computed || a.Computed && !a.Optional && !a.Required
+			info.set = a.AttributeType.IsSetType()
+			info.writeOnly = a.WriteOnly
 			if nested := a.AttributeNestedType; nested != nil {
-				set = nested.NestingMode == tfjson.SchemaNestingModeSet
+				info.set = nested.NestingMode == tfjson.SchemaNestingModeSet
 				attributes, blocks = nested.Attributes, nil
 				continue
 			}
 		} else if b := blocks[step.Name]; b != nil && b.Block != nil {
-			set = b.NestingMode == tfjson.SchemaNestingModeSet
+			info.set = b.NestingMode == tfjson.SchemaNestingModeSet
 			attributes, blocks = b.Block.Attributes, b.Block.NestedBlocks
 			continue
 		}
 		attributes, blocks = nil, nil
 	}
-	return computed, set
+	return info
 }
 
 // dropProviderOnly forgets what only the provider sets, such as statistics: it
 // is not a setting a person changed, and code that wrote it would be rejected.
 func (c *code) dropProviderOnly(result *merge.Result) {
 	only := func(address, path string) bool {
-		computed, _ := schemaAt(c.schema[c.changes[address].Type], c.steps[address][path])
-		return computed
+		return schemaAt(c.schema[c.changes[address].Type], c.steps[address][path]).computed
 	}
 	result.Decisions = slices.DeleteFunc(result.Decisions, func(d merge.Decision) bool {
 		return (d.Kind == merge.Info || d.Kind == merge.Capture) && only(d.Address, d.Path)
@@ -510,8 +507,7 @@ func (c *code) capture(editor *edit.Editor, d merge.Decision) *edit.Refusal {
 		return &edit.Refusal{Why: "not changed: ubitofu cannot find this setting in the plan."}
 	}
 	omitted := c.omitted[d.Address][d.Path]
-	_, unordered := schemaAt(c.schema[c.changes[d.Address].Type], path)
-	change := edit.Change{Path: path, Unordered: unordered, Old: value.Null()}
+	change := edit.Change{Path: path, Unordered: schemaAt(c.schema[c.changes[d.Address].Type], path).set, Old: value.Null()}
 	if !omitted {
 		change.Old = c.asWritten(d.Old, d.Address, d.Path, path)
 	}
@@ -535,8 +531,7 @@ func (c *code) capture(editor *edit.Editor, d merge.Decision) *edit.Refusal {
 func (c *code) asWritten(v value.Value, address, path string, at []edit.Step) value.Value {
 	block := c.schema[c.changes[address].Type]
 	return c.trim(v, address, path, at, func(member string, steps []edit.Step, _ value.Value) bool {
-		computed, _ := schemaAt(block, steps)
-		return !computed && !c.omitted[address][member]
+		return !schemaAt(block, steps).computed && !c.omitted[address][member]
 	})
 }
 
@@ -550,7 +545,7 @@ func (c *code) toWrite(v, was value.Value, address, path string, at []edit.Step)
 	})
 	block := c.schema[c.changes[address].Type]
 	return c.trim(v, address, path, at, func(member string, steps []edit.Step, m value.Value) bool {
-		if computed, _ := schemaAt(block, steps); computed {
+		if schemaAt(block, steps).computed {
 			return false
 		}
 		before, ok := old[member]
@@ -594,12 +589,6 @@ func (c *code) trim(v value.Value, address, path string, at []edit.Step,
 
 // elementKey is the member that names an element of the collection at a path.
 func (c *code) elementKey(address string, at []edit.Step) string {
-	var names []string
-	for _, step := range at {
-		if step.Key == "" {
-			names = append(names, step.Name)
-		}
-	}
 	p, _ := policy.For(c.changes[address].Type)
-	return p.ElementKeys[strings.Join(names, ".")]
+	return p.ElementKeys[strings.Join(stepNames(at), ".")]
 }

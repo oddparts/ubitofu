@@ -10,8 +10,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/zclconf/go-cty/cty"
-
 	"oddparts.dev/ubitofu/internal/value"
 )
 
@@ -77,17 +75,9 @@ func claim(into map[string]map[string]bool, id, address string) {
 // add makes a new resource a target.
 func (l *linker) add(address string, id value.Value) {
 	l.added[address] = true
-	if s, ok := text(id); ok && objectID.MatchString(s) {
+	if s, ok := id.Text(); ok && objectID.MatchString(s) {
 		claim(l.resources, s, address)
 	}
-}
-
-func text(v value.Value) (string, bool) {
-	c, ok := v.Cty()
-	if !ok || v.Kind() != value.KindScalar || c.Type() != cty.String {
-		return "", false
-	}
-	return c.AsString(), true
 }
 
 // target is the one resource with the id, else the one data source.

@@ -148,6 +148,14 @@ func (v Value) Cty() (cty.Value, bool) {
 // Kind returns the sort of v.
 func (v Value) Kind() Kind { return v.kind }
 
+// Text returns v's string value, reporting false for anything else, secrets included.
+func (v Value) Text() (string, bool) {
+	if v.kind != KindScalar || v.scalar.Type() != cty.String {
+		return "", false
+	}
+	return v.scalar.AsString(), true
+}
+
 // Elements returns the elements of a list, and nil for any other kind.
 func (v Value) Elements() []Value { return slices.Clone(v.list) }
 

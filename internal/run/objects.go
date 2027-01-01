@@ -140,7 +140,7 @@ func importID(p policy.Policy, object value.Value, site string) string {
 // fold makes ids comparable: a hand-written MAC may have capitals and dashes.
 func fold(p policy.Policy, id string) string {
 	if p.ImportID == "{mac}" {
-		return strings.ToLower(strings.ReplaceAll(id, "-", ":"))
+		return controller.NormalizeMAC(id)
 	}
 	return id
 }
@@ -154,7 +154,7 @@ func key(p policy.Policy, read func(string) string) string {
 			return ""
 		}
 		if name == "mac" || name == "device_mac" {
-			s = strings.ToLower(s)
+			s = controller.NormalizeMAC(s)
 		}
 		parts = append(parts, s)
 	}
@@ -163,9 +163,6 @@ func key(p policy.Policy, read func(string) string) string {
 
 // text is the string member of object, or "" for anything else, secrets included.
 func text(object value.Value, name string) string {
-	v, ok := object.Members()[name].Cty()
-	if !ok || v.IsNull() || v.Type() != cty.String {
-		return ""
-	}
-	return v.AsString()
+	s, _ := object.Members()[name].Text()
+	return s
 }

@@ -63,7 +63,7 @@ func outdated(m *module.Module, schema tofu.Schema, saved, now tofu.Plan) []merg
 					at, steps = merge.Member(at, step.Name), append(steps, edit.Step{Name: step.Name})
 				}
 			}
-			if computed, _ := schemaAt(schema[c.Type], steps); !computed {
+			if !schemaAt(schema[c.Type], steps).computed {
 				say(at)
 			}
 		}

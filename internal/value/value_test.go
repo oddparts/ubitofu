@@ -198,4 +198,12 @@ func TestCty(t *testing.T) {
 	if FromCty(cty.UnknownVal(cty.String)).Kind() != KindUnknown {
 		t.Error("cty unknown is not Unknown")
 	}
+	if s, ok := str("x").Text(); !ok || s != "x" {
+		t.Errorf("Text = %q, %v", s, ok)
+	}
+	for _, v := range []Value{Null(), Unknown(), num("1"), Secret(str("x"))} {
+		if _, ok := v.Text(); ok {
+			t.Errorf("%v returned text", v)
+		}
+	}
 }

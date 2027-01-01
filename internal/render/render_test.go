@@ -199,7 +199,7 @@ func roundTrip(t testing.TB, in Input, got Result) {
 				read[a.Address] = o.Read
 			}
 		}
-		s, _ := text(read[a.Address].Members()["id"])
+		s, _ := read[a.Address].Members()["id"].Text()
 		set(a.Address, s)
 	}
 	vars := map[string]cty.Value{}
@@ -291,7 +291,7 @@ func sameAs(t testing.TB, at string, written, code value.Value) {
 			sameAs(t, at+"."+name, w[name], c[name])
 		}
 		for name := range c {
-			if s, _ := text(c[name]); w[name].Kind() == value.KindUnknown && s != fromVariable && !strings.HasSuffix(name, "_wo_version") {
+			if s, _ := c[name].Text(); w[name].Kind() == value.KindUnknown && s != fromVariable && !strings.HasSuffix(name, "_wo_version") {
 				t.Fatalf("%s.%s is in the code but not in Written", at, name)
 			}
 		}
@@ -304,7 +304,7 @@ func sameAs(t testing.TB, at string, written, code value.Value) {
 			sameAs(t, fmt.Sprintf("%s[%d]", at, i), w[i], c[i])
 		}
 	default:
-		if s, _ := text(code); !value.Equal(written, code) && s != fromVariable {
+		if s, _ := code.Text(); !value.Equal(written, code) && s != fromVariable {
 			t.Fatalf("%s: code gives %s, want %s", at, code, written)
 		}
 	}

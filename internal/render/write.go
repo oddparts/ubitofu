@@ -212,7 +212,7 @@ func (w *writer) attributes(schema map[string]*tfjson.SchemaAttribute, members m
 }
 
 func empty(v value.Value) bool {
-	s, isText := text(v)
+	s, isText := v.Text()
 	switch v.Kind() {
 	case value.KindList:
 		return len(v.Elements()) == 0
@@ -323,7 +323,7 @@ func (w *writer) value(t cty.Type, v value.Value, at place, strength int) (hclwr
 		}
 		return w.variable(at), value.Unknown(), nil
 	case value.KindScalar:
-		if s, ok := text(v); ok && w.links != nil && !freeText(at.path) {
+		if s, ok := v.Text(); ok && w.links != nil && !freeText(at.path) {
 			if address, ok := w.links.resolve(w.r.address, s, strength); ok {
 				if tokens, ok := referenceTokens(address); ok {
 					return tokens, v, nil

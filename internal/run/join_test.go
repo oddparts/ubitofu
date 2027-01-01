@@ -339,7 +339,7 @@ func TestWhatOnlyTheProviderSetsIsDropped(t *testing.T) {
 		len(result.Records) != 1 {
 		t.Errorf("%+v", result)
 	}
-	if _, set := schemaAt(block, c.steps["unifi_x.a"]["tags"]); !set {
+	if !schemaAt(block, c.steps["unifi_x.a"]["tags"]).set {
 		t.Error("a set attribute is compared as a list")
 	}
 }
