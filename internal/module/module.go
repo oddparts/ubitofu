@@ -130,6 +130,39 @@ func (m *Module) References(address string) []Ref {
 	return slices.Compact(refs)
 }
 
+// ProviderAttributes returns the attribute names set on unaliased provider blocks for name.
+func (m *Module) ProviderAttributes(name string) map[string]bool {
+	attrs := map[string]bool{}
+	for _, f := range m.Files {
+		if f.Body != nil {
+			for _, b := range f.Body.Blocks {
+				if b.Type == "provider" && slices.Equal(b.Labels, []string{name}) && b.Body.Attributes["alias"] == nil {
+					for attr := range b.Body.Attributes {
+						attrs[attr] = true
+					}
+				}
+			}
+			continue
+		}
+		content, _, _ := f.json.PartialContent(&hcl.BodySchema{
+			Blocks: []hcl.BlockHeaderSchema{{Type: "provider", LabelNames: []string{"name"}}},
+		})
+		for _, b := range content.Blocks {
+			if !slices.Equal(b.Labels, []string{name}) {
+				continue
+			}
+			blockAttrs, _ := b.Body.JustAttributes()
+			if blockAttrs["alias"] != nil {
+				continue
+			}
+			for attr := range blockAttrs {
+				attrs[attr] = true
+			}
+		}
+	}
+	return attrs
+}
+
 func read(dir string) ([]*File, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {

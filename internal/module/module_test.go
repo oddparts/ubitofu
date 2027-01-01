@@ -298,3 +298,16 @@ func TestLoadErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestProviderAttributes(t *testing.T) {
+	m := load(t, map[string]string{
+		"providers.tf":    `provider "unifi" {}`,
+		"providers.tofu":  `provider "unifi" { api_url = "https://unifi.example" }`,
+		"auth.tf.json":    `{"provider":{"unifi":[{"api_key":"shadowed"},{"alias":"lab","site":"lab"}]}}`,
+		"auth.tofu.json":  `{"provider":{"unifi":{"allow_insecure":true}}}`,
+		"other.tf.json":   `{"provider":{"other":{"token":"x"}}}`,
+		"aliased_only.tf": "provider \"unifi\" {\n  alias = \"two\"\n  username = \"u\"\n}",
+	})
+	got := slices.Sorted(maps.Keys(m.ProviderAttributes("unifi")))
+	equal(t, got, []string{"allow_insecure", "api_url"})
+}
