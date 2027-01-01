@@ -18,8 +18,13 @@ import (
 	"testing"
 	"time"
 
+	tfjson "github.com/hashicorp/terraform-json"
+	"github.com/zclconf/go-cty/cty"
+
+	"oddparts.dev/ubitofu/internal/config"
 	"oddparts.dev/ubitofu/internal/report"
 	"oddparts.dev/ubitofu/internal/tofu"
+	"oddparts.dev/ubitofu/internal/value"
 )
 
 const groups = `resource "unifi_firewall_group" "lab" {
@@ -1395,4 +1400,66 @@ func TestEveryImportRefused(t *testing.T) {
 			t.Errorf("the plain plan was not run again: %v %q", err, ran)
 		}
 	})
+}
+
+type stubRunner struct {
+	schema tofu.Schema
+	plan   tofu.Plan
+	closed bool
+}
+
+func (r *stubRunner) Schema(context.Context) (tofu.Schema, error) { return r.schema, nil }
+func (r *stubRunner) Plan(context.Context, tofu.Schema) (tofu.Plan, error) {
+	return r.plan, nil
+}
+func (r *stubRunner) Saved(context.Context, tofu.Schema, string) (tofu.Plan, error) {
+	return tofu.Plan{}, nil
+}
+func (r *stubRunner) ReadImports(context.Context, tofu.Schema, []tofu.Import) (map[string]tofu.Read, error) {
+	return nil, nil
+}
+func (r *stubRunner) Close() error { r.closed = true; return nil }
+
+func TestPluggableRunner(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.tf"), []byte("resource \"unifi_firewall_group\" \"lab\" {\n  name = \"lab\"\n}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	str := func(s string) value.Value { return value.FromCty(cty.StringVal(s)) }
+	stub := &stubRunner{
+		schema: tofu.Schema{"unifi_firewall_group": {
+			Attributes: map[string]*tfjson.SchemaAttribute{
+				"id":   {AttributeType: cty.String, Computed: true},
+				"name": {AttributeType: cty.String, Required: true},
+			},
+		}},
+		plan: tofu.Plan{Changes: []tofu.Change{{
+			Address: "unifi_firewall_group.lab",
+			Type:    "unifi_firewall_group",
+			Base:    value.Object(map[string]value.Value{"id": str("g1"), "name": str("lab")}),
+			Desired: value.Object(map[string]value.Value{"id": str("g1"), "name": str("lab")}),
+			Live:    value.Object(map[string]value.Value{"id": str("g1"), "name": str("bench")}),
+		}}},
+	}
+	ctl := &api{records: map[string][]object{"rest/firewallgroup": {{"_id": "g1", "name": "bench"}}}}
+	var gotDir, gotBin string
+	rep := Reconcile(context.Background(), Options{
+		Config:     config.Config{Workdir: dir, Site: "default"},
+		Controller: ctl,
+		TofuBinary: "/opt/bin/terraform",
+		OpenRunner: func(d, binary string) (Runner, error) {
+			gotDir, gotBin = d, binary
+			return stub, nil
+		},
+	})
+	if rep.Err != nil || rep.Exit(false) != 0 {
+		t.Fatalf("err=%v exit=%d\n%s", rep.Err, rep.Exit(false), human(rep))
+	}
+	if gotDir != dir || gotBin != "/opt/bin/terraform" || !stub.closed {
+		t.Errorf("open=(%q, %q) closed=%v", gotDir, gotBin, stub.closed)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "main.tf"))
+	if err != nil || !strings.Contains(string(got), `"bench"`) {
+		t.Errorf("main.tf = %q, %v", got, err)
+	}
 }

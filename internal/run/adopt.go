@@ -23,7 +23,7 @@ import (
 // adopt has the provider read the new objects, appends their blocks to the
 // editor and puts what happened in the report. It returns what to record, and by
 // address the settings that cannot be.
-func (c *code) adopt(ctx context.Context, runner *tofu.Runner, editor *edit.Editor, plan tofu.Plan,
+func (c *code) adopt(ctx context.Context, runner Runner, editor *edit.Editor, plan tofu.Plan,
 	inv controller.Inventory, site string, decisions []merge.Decision, rep *report.Report,
 ) ([]merge.Record, map[string][]string, error) {
 	found := map[[2]string]merge.Decision{}
