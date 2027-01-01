@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-31
+
+### Added
+
+- Go CLI binaries `ubitofu` (`init`, `doctor`, `reconcile`, `generate`) and
+  `ubitofu-capture` (`capture`, `gate`, `applied`) built directly on
+  `oddparts.dev/go-unifi v1.119.0` and `oddparts.dev/terraform-provider-unifi v0.119.0`.
+- `ubitofu reconcile --dry-run --plan FILE` and `ubitofu-capture gate` verify
+  that the live controller has not drifted since a saved OpenTofu plan was
+  produced before an apply runs.
+- `ubitofu-capture` supports PR-based drift capture with optional automerge
+  checks (required commit statuses, base branch checks, and deletion holds),
+  secret scrubbing from OpenTofu errors and notification hooks, and post-apply
+  controller read-back.
+- Coverage and surface checks now read the provider's exported mapping from
+  `oddparts.dev/terraform-provider-unifi/surface`.
+
+### Changed
+
+- Tested compatibility pins updated to `go-unifi v1.119.0`,
+  `registry.terraform.io/oddparts/unifi 0.119.0`, and `unifi-emu v0.8.0`.
+- `ubitofu` refuses non-TLS controller URLs and warns when run against a
+  UniFi Network version outside its tested compatibility list.
+
+### Fixed
+
+- Pending imports no longer overwrite secrets or silently mask conflicts on
+  unrecorded settings edited before an import is applied.
+- Device deletion checks confirm forgotten devices explicitly before treating
+  them as removed, and `reconcile` refuses to adopt objects whose addresses
+  conflict or that the provider read from elsewhere.
+
 ## [0.11.5] - 2026-12-22
 
 ### Fixed
@@ -641,7 +673,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   HCL for the `ubiquiti-community/unifi` provider. Plan-only and re-runnable. Plaintext
   secrets are never written to files.
 
-[Unreleased]: https://github.com/oddparts/ubitofu/compare/v0.11.5...HEAD
+[Unreleased]: https://github.com/oddparts/ubitofu/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/oddparts/ubitofu/compare/v0.11.5...v0.12.0
 [0.11.5]: https://github.com/oddparts/ubitofu/compare/v0.11.4...v0.11.5
 [0.11.4]: https://github.com/oddparts/ubitofu/compare/v0.11.3...v0.11.4
 [0.11.3]: https://github.com/oddparts/ubitofu/compare/v0.11.2...v0.11.3
