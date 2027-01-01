@@ -9,7 +9,7 @@ You need:
 - Docker with Compose, 3 GB of free memory, and port 8443 free. The first start
   downloads the images.
 - [OpenTofu](https://opentofu.org/docs/intro/install/) and git.
-- ubitofu, [built from a clone](../README.md#install) of this repository.
+- ubitofu, [installed](../README.md#install) on your PATH.
 
 ## 1. Start the controller
 

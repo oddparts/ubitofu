@@ -9,11 +9,11 @@ on:
   workflow_dispatch:
     inputs:
       provider_ref:
-        description: terraform-provider-unifi commit, tag or live-src/ branch to build; "release" uses the published one
+        description: terraform-provider-unifi commit, tag or branch on GitHub; "release" uses the published one
         type: string
         default: main
       sdk_ref:
-        description: go-unifi commit, tag or live-src/ branch to build the provider against; empty keeps the one it pins
+        description: go-unifi commit, tag or branch on GitHub; empty keeps the one it pins
         type: string
         default: ""
 

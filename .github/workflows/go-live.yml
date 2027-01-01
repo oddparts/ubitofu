@@ -18,11 +18,11 @@ on:
         type: string
         default: ""
       provider_ref:
-        description: terraform-provider-unifi commit, tag or live-src/ branch to build; empty tests the release
+        description: terraform-provider-unifi commit, tag or branch on GitHub; empty tests the release
         type: string
         default: ""
       sdk_ref:
-        description: go-unifi commit, tag or live-src/ branch to build both against; empty keeps the ones they pin
+        description: go-unifi commit, tag or branch on GitHub; empty keeps the one they pin
         type: string
         default: ""
 
