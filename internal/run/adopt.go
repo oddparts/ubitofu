@@ -124,8 +124,13 @@ func (c *code) adopt(ctx context.Context, runner *tofu.Runner, editor *edit.Edit
 		d.Address = a.Address
 		found[k] = d
 		p, _ := policy.For(a.Type)
-		records = append(records, merge.Adopted(a.Address, a.Written, p.ElementKeys, nil)...)
-		unrecorded[a.Address] = merge.Unrecorded(read[k], a.Written, p.ElementKeys)
+		unrec := merge.Unrecorded(read[k], a.Written, p.ElementKeys)
+		unrecorded[a.Address] = unrec
+		omitted := make(map[string]bool, len(unrec))
+		for _, path := range unrec {
+			omitted[path] = true
+		}
+		records = append(records, merge.Adopted(a.Address, read[k], p.ElementKeys, omitted)...)
 		o := report.Object{Name: a.Written.Members()["name"]}
 		o.File, o.Line = declaredAt(files, a.Address)
 		rep.Objects[a.Address] = o

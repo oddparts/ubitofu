@@ -15,6 +15,7 @@ import (
 	tfjson "github.com/hashicorp/terraform-json"
 	"github.com/zclconf/go-cty/cty"
 
+	"oddparts.dev/ubitofu/internal/base"
 	"oddparts.dev/ubitofu/internal/controller"
 	"oddparts.dev/ubitofu/internal/edit"
 	"oddparts.dev/ubitofu/internal/merge"
@@ -224,6 +225,55 @@ func parse(t *testing.T, code string) *module.Module {
 		t.Fatal(err)
 	}
 	return m
+}
+
+// Adopting an object with a whole-compared list records the provider-read shape
+// (including computed and null subfields) so the base entry spends after apply
+// and a later UI edit captures without a false conflict.
+func TestAdoptedWholeListMatchesStateAfterApply(t *testing.T) {
+	str := func(s string) value.Value { return value.FromCty(cty.StringVal(s)) }
+	num := func(n int64) value.Value { return value.FromCty(cty.NumberIntVal(n)) }
+	monitor := func(id, target, domain value.Value) value.Value {
+		return value.Object(map[string]value.Value{"monitor_id": id, "target": target, "domain": domain})
+	}
+	read := value.Object(map[string]value.Value{
+		"id": str("sla1"), "name": str("alpha"),
+		"monitors": value.List(monitor(num(1), str("192.0.2.1"), value.Null())),
+	})
+	written := value.Object(map[string]value.Value{
+		"name":     str("alpha"),
+		"monitors": value.List(value.Object(map[string]value.Value{"target": str("192.0.2.1")})),
+	})
+	unrec := merge.Unrecorded(read, written, nil)
+	omitted := map[string]bool{}
+	for _, p := range unrec {
+		omitted[p] = true
+	}
+	var file base.File
+	file.Adopt("unifi_wan_sla.alpha", unrec)
+	for _, r := range merge.Adopted("unifi_wan_sla.alpha", read, nil, omitted) {
+		file.Record(r.Address, r.Path, r.State, r.Live)
+	}
+	desired := value.Object(map[string]value.Value{
+		"id": str("sla1"), "name": str("alpha"),
+		"monitors": value.List(monitor(value.Unknown(), str("192.0.2.1"), value.Null())),
+	})
+	live := value.Object(map[string]value.Value{
+		"id": str("sla1"), "name": str("alpha"),
+		"monitors": value.List(monitor(num(1), str("192.0.2.9"), value.Null())),
+	})
+	res := merge.Decide(merge.Input{
+		Base: &file,
+		Objects: []merge.Object{{
+			Change:  tofu.Change{Address: "unifi_wan_sla.alpha", Type: "unifi_wan_sla", Base: read, Desired: desired, Live: live},
+			Type:    "unifi_wan_sla",
+			Listing: merge.Listed,
+			Omitted: map[string]bool{"id": true},
+		}},
+	})
+	if len(res.Decisions) != 1 || res.Decisions[0].Kind != merge.Capture || res.Decisions[0].Path != "monitors" {
+		t.Fatalf("want capture of monitors, got %+v", res.Decisions)
+	}
 }
 
 // No plan shows a write-only secret, so only its variable tells whether an import
