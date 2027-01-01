@@ -3,7 +3,7 @@
 # Copyright (C) 2026 James Braid
 # Install the pinned OpenTofu binary into /usr/local/bin.
 set -euo pipefail
-TOFU_VERSION="1.12.0"
+TOFU_VERSION="1.12.16"
 
 tofu_arch() {
     case "$1" in
