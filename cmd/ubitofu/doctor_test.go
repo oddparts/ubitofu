@@ -67,8 +67,10 @@ func TestDoctor(t *testing.T) {
 		tls     bool
 		url     string // instead of the server's
 		config  string // added to ubitofu.toml
+		args    []string
 		env     []string
 		tofu    string // the version the fake reports; "-" for no tofu
+		tofuBin string // binary name to create in bin; defaults to "tofu"
 		files   map[string]string
 		code    int
 		fails   []string // the checks that failed
@@ -76,6 +78,34 @@ func TestDoctor(t *testing.T) {
 		skips   int
 	}{
 		{name: "healthy"},
+		{
+			name: "custom tofu binary from config", config: `tofu_binary = "terraform"`, tofuBin: "terraform",
+		},
+		{
+			name: "tofu binary flag overrides config", config: `tofu_binary = "missing-bin"`,
+			args: []string{"--tofu-binary", "terraform"}, tofuBin: "terraform",
+		},
+		{
+			name: "provider settings from tf.json",
+			files: map[string]string{
+				"providers.tf":      "",
+				"providers.tf.json": `{"provider":{"unifi":{"api_url":"http://unused"}}}`,
+			},
+		},
+		{
+			name: "tofu shadows tf for provider settings",
+			files: map[string]string{
+				"providers.tf":   "provider \"unifi\" {}\n",
+				"providers.tofu": goodProvider,
+			},
+		},
+		{
+			name: "broken module fails provider settings",
+			files: map[string]string{
+				"broken.tf.json": `{"resource":{"z":"bad"}}`,
+			},
+			code: 1, fails: []string{"provider settings"}, want: "broken.tf.json:1:",
+		},
 		{
 			name: "no config", config: "nonsense", code: 2, fails: []string{"config"}, want: `did you mean`, skips: 6,
 		},
@@ -186,8 +216,12 @@ func TestDoctor(t *testing.T) {
 				if version == "" {
 					version = "1.12.0"
 				}
+				tofuBin := tt.tofuBin
+				if tofuBin == "" {
+					tofuBin = "tofu"
+				}
 				script := "#!/bin/sh\necho '{\"terraform_version\":\"" + version + "\"}'\n"
-				if err := os.WriteFile(filepath.Join(bin, "tofu"), []byte(script), 0o700); err != nil {
+				if err := os.WriteFile(filepath.Join(bin, tofuBin), []byte(script), 0o700); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -204,6 +238,9 @@ func TestDoctor(t *testing.T) {
 			}
 			for name, text := range files {
 				if text == "" {
+					if err := os.Remove(filepath.Join(module, name)); err != nil && !os.IsNotExist(err) {
+						t.Fatal(err)
+					}
 					continue
 				}
 				if err := os.WriteFile(filepath.Join(module, name), []byte(text), 0o600); err != nil {
@@ -211,7 +248,8 @@ func TestDoctor(t *testing.T) {
 				}
 			}
 
-			cmd := command(t, "", "doctor", "--config", filepath.Join(module, "ubitofu.toml"))
+			args := append([]string{"doctor", "--config", filepath.Join(module, "ubitofu.toml")}, tt.args...)
+			cmd := command(t, "", args...)
 			cmd.Env = append(cmd.Env, "PATH="+bin, "DOCTOR_KEY="+doctorKey, "UNIFI_API_KEY="+doctorKey,
 				"UNIFI_API=", "UNIFI_USERNAME=", "UNIFI_PASSWORD=", "UNIFI_INSECURE=")
 			cmd.Env = append(cmd.Env, tt.env...)

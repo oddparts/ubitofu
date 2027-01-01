@@ -43,7 +43,7 @@ func (f fake) Reconcile(ctx context.Context, _ config.Config, opts options) (out
 		return outcome{}, ctx.Err()
 	}
 	if f == "echo" {
-		_, _ = os.Stdout.WriteString(strings.Join(opts.allowDelete, ",") + " " + opts.format + " " + opts.output + "\n")
+		_, _ = os.Stdout.WriteString(strings.Join(opts.allowDelete, ",") + " " + opts.format + " " + opts.output + " " + opts.tofuBinary + "\n")
 	}
 	return outcome{pending: strings.Contains(string(f), "pending"), attention: strings.Contains(string(f), "attention")}, nil
 }
@@ -123,7 +123,7 @@ func TestMainExit(t *testing.T) {
 		{name: "output collides config", args: "reconcile --output ubitofu.toml", code: 2, stderr: "collides with --config"},
 		{name: "output collides tf", args: "reconcile --output main.tf", code: 2, stderr: "collides with workdir-managed"},
 		{name: "done", mode: "clean", args: "generate"},
-		{name: "options arrive", mode: "echo", args: "reconcile --allow-delete a.b --allow-delete c.d --format json --output r.json", stdout: "a.b,c.d json r.json\n"},
+		{name: "options arrive", mode: "echo", args: "reconcile --allow-delete a.b --allow-delete c.d --format json --output r.json --tofu-binary terraform", stdout: "a.b,c.d json r.json terraform\n"},
 		{name: "pending", mode: "pending", args: "reconcile --dry-run"},
 		{name: "pending detailed", mode: "pending", args: "reconcile --dry-run --detailed-exitcode", code: 4},
 		{name: "attention", mode: "attention", args: "reconcile", code: 3},

@@ -59,12 +59,12 @@ func (c *checkup) skip(why string, names ...string) {
 }
 
 // doctor checks what a run needs. It only reads from UniFi.
-func doctor(ctx context.Context, path string, connect connector, out io.Writer) int {
+func doctor(ctx context.Context, path, tofuBinary string, connect connector, out io.Writer) int {
 	c := &checkup{out: out}
 	cfg, err := config.Load(path, os.LookupEnv)
 	if err != nil {
 		c.say("config", "", configFailure(path, err))
-		detail, f := checkTofu(ctx)
+		detail, f := checkTofu(ctx, cmp.Or(tofuBinary, "tofu"))
 		c.say("tofu", detail, f)
 		c.skip("needs a working config", "working directory", "provider version", "provider settings",
 			"controller", "login", "read access")
@@ -72,19 +72,22 @@ func doctor(ctx context.Context, path string, connect connector, out io.Writer) 
 	}
 	c.cfg = cfg
 	c.say("config", path, nil)
-	detail, f := checkTofu(ctx)
+	detail, f := checkTofu(ctx, cmp.Or(tofuBinary, cfg.TofuBinary, "tofu"))
 	c.say("tofu", detail, f)
 	detail, f = checkWorkdir(cfg.Workdir)
 	c.say("working directory", detail, f)
+	var m *module.Module
 	if info, err := os.Stat(cfg.Workdir); err != nil || !info.IsDir() {
 		c.skip("no working directory", "provider version", "provider settings")
 	} else {
 		detail, f = checkProviderVersion(cfg.Workdir)
 		c.say("provider version", detail, f)
-		detail, f = checkProviderSettings(cfg)
+		var modErr error
+		m, modErr = module.Load(cfg.Workdir)
+		detail, f = checkProviderSettings(cfg, m, modErr)
 		c.say("provider settings", detail, f)
 	}
-	c.controller(ctx, path, connect)
+	c.controller(ctx, path, connect, m)
 	if c.failed > 0 {
 		_, _ = fmt.Fprintf(c.out, "\n%d check(s) failed.\n", c.failed)
 		return exitError
@@ -104,17 +107,21 @@ func configFailure(path string, err error) *failure {
 	return &failure{err.Error(), fix}
 }
 
-func checkTofu(ctx context.Context) (string, *failure) {
-	install := "install OpenTofu " + minTofu + " or later and put tofu on PATH"
-	out, err := exec.CommandContext(ctx, "tofu", "version", "-json").Output()
+func checkTofu(ctx context.Context, binary string) (string, *failure) {
+	binary = cmp.Or(binary, "tofu")
+	install := "install OpenTofu " + minTofu + " or later and put " + binary + " on PATH"
+	if strings.ContainsRune(binary, filepath.Separator) {
+		install = "install OpenTofu " + minTofu + " or later, or check tofu_binary"
+	}
+	out, err := exec.CommandContext(ctx, binary, "version", "-json").Output()
 	if err != nil {
-		return "", &failure{"tofu version: " + err.Error(), install}
+		return "", &failure{binary + " version: " + err.Error(), install}
 	}
 	var doc struct {
 		Version string `json:"terraform_version"`
 	}
 	if json.Unmarshal(out, &doc) != nil || !semver.IsValid("v"+doc.Version) {
-		return "", &failure{"tofu version -json did not give a version", install}
+		return "", &failure{binary + " version -json did not give a version", install}
 	}
 	if semver.Compare("v"+doc.Version, "v"+minTofu) < 0 {
 		return "", &failure{"OpenTofu " + doc.Version + " is older than ubitofu is tested with", install}
@@ -203,26 +210,11 @@ func checkProviderVersion(dir string) (string, *failure) {
 
 // checkProviderSettings looks for what tofu plan needs and ubitofu.toml does not
 // give the provider.
-func checkProviderSettings(cfg config.Config) (string, *failure) {
-	paths, err := filepath.Glob(filepath.Join(cfg.Workdir, "*.tf"))
-	if err != nil {
-		return "", &failure{err.Error(), "rename the working directory"}
+func checkProviderSettings(cfg config.Config, m *module.Module, modErr error) (string, *failure) {
+	if modErr != nil {
+		return "", &failure{modErr.Error(), "correct that file; tofu validate shows more"}
 	}
-	more, _ := filepath.Glob(filepath.Join(cfg.Workdir, "*.tofu"))
-	set := map[string]bool{}
-	for _, path := range append(paths, more...) {
-		body, err := parse(path)
-		if err != nil {
-			return "", &failure{err.Error(), "correct that file; tofu validate shows more"}
-		}
-		for _, b := range body.Blocks {
-			if b.Type == "provider" && slices.Equal(b.Labels, []string{"unifi"}) && b.Body.Attributes["alias"] == nil {
-				for name := range b.Body.Attributes {
-					set[name] = true
-				}
-			}
-		}
-	}
+	set := m.ProviderAttributes("unifi")
 	has := func(attribute, variable string) bool { return set[attribute] || os.Getenv(variable) != "" }
 	switch {
 	case set["cloud_connector"]:
@@ -289,7 +281,7 @@ func fixFor(err error, fix string) string {
 }
 
 // controller checks reachability, then login, then reading, each needing the last.
-func (c *checkup) controller(ctx context.Context, path string, connect connector) {
+func (c *checkup) controller(ctx context.Context, path string, connect connector, m *module.Module) {
 	if err := reach(ctx, c.cfg); err != nil {
 		var certificate *tls.CertificateVerificationError
 		f := &failure{err.Error(), "check controller_url in " + path + " and that this machine can reach it"}
@@ -329,7 +321,7 @@ func (c *checkup) controller(ctx context.Context, path string, connect connector
 
 	// What the module manages must be served. A broken module is reported above.
 	var managed []string
-	if m, err := module.Load(c.cfg.Workdir); err == nil {
+	if m != nil {
 		for address := range m.Resources {
 			typ, _, _ := strings.Cut(address, ".")
 			managed = append(managed, typ)

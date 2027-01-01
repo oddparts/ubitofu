@@ -51,13 +51,21 @@ esac
 	s := shell{connect: func(context.Context, *config.Config) (controller.Doer, func(error) bool, error) {
 		return emptyController{}, nil, nil
 	}}
-	cfg := config.Config{Workdir: t.TempDir(), Site: "default"}
+	cfg := config.Config{Workdir: t.TempDir(), Site: "default", TofuBinary: "custom-tofu"}
+	if err := os.WriteFile(filepath.Join(bin, "custom-tofu"), []byte(tofu), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	output := filepath.Join(t.TempDir(), "report.json")
 	if err := os.WriteFile(output, []byte(strings.Repeat("an older report\n", 1000)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.Reconcile(t.Context(), cfg, options{format: "json", output: output})
 	if err != nil || got != (outcome{}) {
+		t.Fatal(got, err)
+	}
+	// --tofu-binary overrides cfg.TofuBinary.
+	cfg.TofuBinary = "missing-tofu"
+	if got, err = s.Reconcile(t.Context(), cfg, options{format: "json", output: output, tofuBinary: "custom-tofu"}); err != nil || got != (outcome{}) {
 		t.Fatal(got, err)
 	}
 	data, err := os.ReadFile(output)

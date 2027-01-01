@@ -39,7 +39,8 @@ type Config struct {
 	PasswordRef    string
 	VerifyTLS      bool
 	CABundle       string
-	DeletionLimit  int // 0 leaves the default
+	DeletionLimit  int    // 0 leaves the default
+	TofuBinary     string // "tofu" when empty
 
 	// Set only when the matching source is "env"; an "op" ref is read at use.
 	APIKey   Secret
@@ -64,7 +65,7 @@ var (
 
 // Load reads and validates the file at path. lookupEnv is os.LookupEnv outside tests.
 func Load(path string, lookupEnv func(string) (string, bool)) (Config, error) {
-	cfg := Config{Workdir: ".", Dialect: "unifi-os", VerifyTLS: true}
+	cfg := Config{Workdir: ".", Dialect: "unifi-os", VerifyTLS: true, TofuBinary: "tofu"}
 	src, err := os.ReadFile(path)
 	if err != nil {
 		return Config{}, err
@@ -95,6 +96,7 @@ func (c *Config) keys() map[string]any {
 		"verify_tls":      &c.VerifyTLS,
 		"ca_bundle":       &c.CABundle,
 		"deletion_limit":  &c.DeletionLimit,
+		"tofu_binary":     &c.TofuBinary,
 	}
 }
 
@@ -203,6 +205,9 @@ func (c *Config) validate(lookupEnv func(string) (string, bool)) error {
 	}
 	if c.Site == "" {
 		return errors.New("site is required")
+	}
+	if c.TofuBinary == "" {
+		c.TofuBinary = "tofu"
 	}
 	if c.CABundle != "" {
 		if !c.VerifyTLS {

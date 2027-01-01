@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -56,7 +57,8 @@ func (s shell) run(ctx context.Context, cfg config.Config, opts options, command
 		}
 		rep = do(ctx, reconciler.Options{
 			Config: cfg, Controller: api, NotFound: notFound,
-			DryRun: opts.dryRun, AllowDelete: opts.allowDelete,
+			TofuBinary: cmp.Or(opts.tofuBinary, cfg.TofuBinary),
+			DryRun:     opts.dryRun, AllowDelete: opts.allowDelete,
 			SavedPlan: opts.plan,
 			Warn:      say,
 		})

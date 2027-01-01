@@ -50,7 +50,7 @@ func TestLoad(t *testing.T) {
 	}
 	def := Config{
 		ControllerURL: "https://unifi.example", Site: "default", Workdir: cwd, Dialect: "unifi-os",
-		APIKeySource: "env", APIKeyRef: "UNIFI_API_KEY", APIKey: canary, VerifyTLS: true,
+		APIKeySource: "env", APIKeyRef: "UNIFI_API_KEY", APIKey: canary, VerifyTLS: true, TofuBinary: "tofu",
 	}
 	with := func(edit func(*Config)) Config {
 		c := def
@@ -80,6 +80,8 @@ func TestLoad(t *testing.T) {
 			c.Dialect, c.Username, c.PasswordSource, c.PasswordRef, c.Password = "classic", "admin", "env", "UNIFI_PASSWORD", canary
 		})},
 		{"deletion limit", base + apiKey + "deletion_limit = 20\n", with(func(c *Config) { c.DeletionLimit = 20 })},
+		{"tofu binary", base + apiKey + "tofu_binary = \"terraform\"\n", with(func(c *Config) { c.TofuBinary = "terraform" })},
+		{"empty tofu binary defaults", base + apiKey + "tofu_binary = \"\"\n", def},
 		{"crlf", strings.ReplaceAll(base+apiKey, "\n", "\r\n"), def},
 		{"no final newline", strings.TrimSuffix(base+apiKey, "\n"), def},
 	}

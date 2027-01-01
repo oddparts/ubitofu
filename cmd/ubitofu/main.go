@@ -53,6 +53,7 @@ exit codes:
 
 type options struct {
 	configPath       string
+	tofuBinary       string
 	format           string
 	output           string
 	timeout          time.Duration
@@ -97,6 +98,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	flags.SetOutput(io.Discard)
 	if command != "init" {
 		flags.StringVar(&opts.configPath, "config", "ubitofu.toml", "config `file`")
+		flags.StringVar(&opts.tofuBinary, "tofu-binary", "", "OpenTofu or Terraform `binary` (default from config, or \"tofu\")")
 		flags.DurationVar(&opts.timeout, "timeout", 10*time.Minute, "give up after this long")
 	}
 	if command != "init" && command != "doctor" {
@@ -183,7 +185,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "doctor":
 		ctx, cancel := context.WithTimeout(ctx, opts.timeout)
 		defer cancel()
-		return doctor(ctx, opts.configPath, client.New, stdout)
+		return doctor(ctx, opts.configPath, opts.tofuBinary, client.New, stdout)
 	}
 
 	cfg, err := config.Load(opts.configPath, os.LookupEnv)
