@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] - 2027-01-02
+
+### Breaking Changes
+
+- `client`: removed built-in 1Password (`op`) secret loading (`source = "op"`
+  and `op_vault`). Supply credentials through environment variables (`source =
+  "env"`), wrapping invocations with `op run` if you pull secrets from
+  1Password.
+- `report`: removed the always-empty `input_digests` JSON field from run
+  reports.
+- `reconcile`: removed the `internal/compat` version-pin warning table and
+  retired the `--hold-delete` / `--released-delete` capture flags.
+
+### Added
+
+- `tofu`: added a pluggable `tofu_binary` configuration setting (and `Runner`
+  interface) so `ubitofu` can drive `terraform` or a custom OpenTofu wrapper
+  binary instead of requiring `tofu` on `PATH`.
+
+### Changed
+
+- `run`: inspect saved `.tfplan` files through `tfjson.Plan.Config` from
+  `tofu show -json` instead of opening the plan archive with `zip.OpenReader`.
+- `deps`: updated `github.com/hashicorp/terraform-json` to `v0.29.0` and
+  refreshed Go security dependencies.
+
+### Fixed
+
+- `tofu`: fall back to `O_CREATE|O_EXCL` when writing `ubitofu-imports.tf` on
+  filesystems such as VirtioFS that reject atomic temp-file renames.
+- `doctor`: inspect both HCL and JSON module files for provider attributes, and
+  fix lowercase formatting on empty and non-ASCII report strings.
+
 ## [0.13.0] - 2027-01-01
 
 ### Breaking Changes
@@ -700,7 +733,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   HCL for the `ubiquiti-community/unifi` provider. Plan-only and re-runnable. Plaintext
   secrets are never written to files.
 
-[Unreleased]: https://github.com/oddparts/ubitofu/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/oddparts/ubitofu/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/oddparts/ubitofu/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/oddparts/ubitofu/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/oddparts/ubitofu/compare/v0.11.5...v0.12.0
 [0.11.5]: https://github.com/oddparts/ubitofu/compare/v0.11.4...v0.11.5
