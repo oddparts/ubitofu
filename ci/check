@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export GOMODCACHE=/opt/gomod GOPATH=/tmp/gopath GOCACHE=/tmp/gocache
+export GOLANGCI_LINT_CACHE=/tmp/glc GOPROXY=off GOSUMDB=off
+export GOMAXPROCS="${CI_CPUS:-2}"
+mkdir -p "$GOPATH" "$GOCACHE" "$GOLANGCI_LINT_CACHE"
+
+gofmt_out=$(gofmt -l .)
+if [ -n "$gofmt_out" ]; then
+  echo "gofmt needed on:" >&2
+  echo "$gofmt_out" >&2
+  exit 1
+fi
+
+go vet ./...
+CGO_ENABLED=1 go test -race -count=1 ./...
+(cd livetest && go test -c -o /dev/null .)
+
+pytest -q ci
+
+rm -rf /tmp/dist
+python3 ci/go_release.py v0.0.0 /tmp/dist
+arch=$(go env GOARCH)
+test "$(/tmp/dist/ubitofu_0.0.0_linux_${arch} --version)" = "ubitofu v0.0.0"
+
+golangci-lint run --timeout=5m ./...

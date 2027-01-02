@@ -1,0 +1,11 @@
+image = "ci/Containerfile"
+inputs = ["go.mod", "go.sum", "livetest/go.mod", "livetest/go.sum"]
+timeout = 900
+cpus = "4"
+memory = "6g"
+
+[hooks]
+check = "bash ci/check"
+
+[lander]
+required_jobs = ["check-denylist"]
