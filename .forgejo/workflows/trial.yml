@@ -3,7 +3,7 @@ name: trial
 
 on:
   pull_request:
-    paths: [docs/trial.md, "trial/**", .github/workflows/trial.yml]
+    paths: [docs/trial.md, "trial/**", .forgejo/workflows/trial.yml]
   schedule:
     - cron: "47 3 * * *"
   workflow_dispatch:

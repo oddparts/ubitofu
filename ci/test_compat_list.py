@@ -127,7 +127,7 @@ def test_an_open_pull_request_is_enough_and_any_other_refusal_is_not(
 
 
 def test_only_a_passing_night_proposes() -> None:
-    jobs = yaml.safe_load((REPOSITORY / ".github/workflows/go-live.yml").read_text())["jobs"]
+    jobs = yaml.safe_load((REPOSITORY / ".forgejo/workflows/go-live.yml").read_text())["jobs"]
 
     assert set(jobs["compat"]["needs"]) == {"refs", "live"}
     # always() or failure() would run it after a failed test.
