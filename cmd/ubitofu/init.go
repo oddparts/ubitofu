@@ -11,7 +11,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/hashicorp/hcl/v2/hclwrite"
@@ -40,7 +39,7 @@ func (o *scaffoldOptions) register(flags *flag.FlagSet) {
 	flags.StringVar(&o.url, "url", "", "init: the controller's `URL`, https://HOST (required)")
 	flags.StringVar(&o.site, "site", "default", "init: the site's `name`")
 	flags.StringVar(&o.username, "username", "", "init: log in as this `user`, for a controller without API keys")
-	flags.StringVar(&o.apiKeyRef, "api-key-ref", "", "init: variable `name` or op:// reference of the API key (default UNIFI_API_KEY)")
+	flags.StringVar(&o.apiKeyRef, "api-key-ref", "", "init: environment variable `name` of the API key (default UNIFI_API_KEY)")
 	flags.StringVar(&o.passwordRef, "password-ref", "", "init: the same for --username's password (default UNIFI_PASSWORD)")
 	flags.BoolVar(&o.insecure, "insecure", false, "init: do not verify the controller's TLS certificate")
 }
@@ -61,8 +60,8 @@ func (o *scaffoldOptions) check() error {
 		return err
 	}
 	for flag, ref := range map[string]string{"--api-key-ref": o.apiKeyRef, "--password-ref": o.passwordRef} {
-		if ref != "" && !config.IsEnvName(ref) && !strings.HasPrefix(ref, "op://") {
-			return fmt.Errorf("%s takes an environment variable's name or an op:// reference, never the secret itself", flag)
+		if ref != "" && !config.IsEnvName(ref) {
+			return fmt.Errorf("%s takes an environment variable's name, never the secret itself", flag)
 		}
 	}
 	return nil
@@ -81,12 +80,8 @@ func (o *scaffoldOptions) files() map[string]string {
 	if ref == "" {
 		ref = variable
 	}
-	source := "env"
-	if strings.HasPrefix(ref, "op://") {
-		source = "op"
-	}
 	toml := "controller_url  = " + quote(o.url) + "\nsite            = " + quote(o.site) + "\n" + settings +
-		fmt.Sprintf("%-15s = %q\n%-15s = %s\n", name+"_source", source, name+"_ref", quote(ref))
+		fmt.Sprintf("%-15s = %q\n%-15s = %s\n", name+"_source", "env", name+"_ref", quote(ref))
 
 	// The provider cannot read ubitofu.toml, so it needs the credential too.
 	need := variable
@@ -94,9 +89,7 @@ func (o *scaffoldOptions) files() map[string]string {
 		need = "UNIFI_USERNAME and " + variable
 	}
 	how := "# The provider reads " + need + " from the environment.\n"
-	if source == "op" {
-		how += "# With 1Password:\n#   " + variable + "=" + strconv.Quote(ref) + " op run -- tofu plan\n"
-	} else if ref != variable {
+	if ref != variable {
 		how += "# ubitofu.toml reads " + ref + ", so set both to the same value.\n"
 	}
 	attrs := [][2]string{{"api_url", quote(o.url)}, {"site", quote(o.site)}}

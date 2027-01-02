@@ -48,7 +48,7 @@ esac
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-	s := shell{connect: func(context.Context, *config.Config) (controller.Doer, func(error) bool, error) {
+	s := shell{connect: func(context.Context, config.Config) (controller.Doer, func(error) bool, error) {
 		return emptyController{}, nil, nil
 	}}
 	cfg := config.Config{Workdir: t.TempDir(), Site: "default", TofuBinary: "custom-tofu"}
@@ -107,7 +107,7 @@ func TestGenerateCommand(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "main.tf"), []byte("resource \"unifi_wlan\" \"a\" {}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s := shell{connect: func(context.Context, *config.Config) (controller.Doer, func(error) bool, error) {
+	s := shell{connect: func(context.Context, config.Config) (controller.Doer, func(error) bool, error) {
 		return emptyController{}, nil, nil
 	}}
 	output := filepath.Join(t.TempDir(), "report")
@@ -137,7 +137,7 @@ func TestOutputSafety(t *testing.T) {
 		if err := os.WriteFile(output, []byte("old"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		s := shell{connect: func(context.Context, *config.Config) (controller.Doer, func(error) bool, error) {
+		s := shell{connect: func(context.Context, config.Config) (controller.Doer, func(error) bool, error) {
 			return emptyController{}, nil, nil
 		}}
 		cfg := config.Config{Workdir: t.TempDir(), Site: "default"}
@@ -174,7 +174,7 @@ func TestOutputSafety(t *testing.T) {
 			t.Fatal(err)
 		}
 		called := false
-		s := shell{connect: func(context.Context, *config.Config) (controller.Doer, func(error) bool, error) {
+		s := shell{connect: func(context.Context, config.Config) (controller.Doer, func(error) bool, error) {
 			called = true
 			return emptyController{}, nil, nil
 		}}
@@ -211,7 +211,7 @@ func TestOutputSafety(t *testing.T) {
 		if err := os.WriteFile(output, []byte("previous"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		s := shell{connect: func(context.Context, *config.Config) (controller.Doer, func(error) bool, error) {
+		s := shell{connect: func(context.Context, config.Config) (controller.Doer, func(error) bool, error) {
 			return nil, nil, errors.New("unreachable")
 		}}
 		cfg := config.Config{Workdir: t.TempDir(), Site: "default"}

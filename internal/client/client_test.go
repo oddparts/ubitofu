@@ -47,12 +47,12 @@ func serve(t *testing.T, h http.HandlerFunc) *httptest.Server {
 	return srv
 }
 
-func settings(url string) *config.Config {
-	return &config.Config{ControllerURL: url, Dialect: "unifi-os", VerifyTLS: true, APIKeySource: "env", APIKey: key}
+func settings(url string) config.Config {
+	return config.Config{ControllerURL: url, Dialect: "unifi-os", VerifyTLS: true, APIKeySource: "env", APIKey: key}
 }
 
 // get connects as cfg says and lists path, keeping the client's 404 test.
-func get(ctx context.Context, cfg *config.Config, path string) (body string, is404 bool, err error) {
+func get(ctx context.Context, cfg config.Config, path string) (body string, is404 bool, err error) {
 	api, notFound, err := New(ctx, cfg)
 	if err != nil {
 		return "", false, err
@@ -151,7 +151,7 @@ func TestTLS(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := settings(srv.URL)
-			tt.set(cfg)
+			tt.set(&cfg)
 			_, _, err := get(t.Context(), cfg, list)
 			if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
 				t.Error(err)
@@ -167,67 +167,6 @@ func TestHang(t *testing.T) {
 	if _, _, err := get(ctx, settings(srv.URL), list); !errors.Is(err, context.DeadlineExceeded) {
 		t.Error(err)
 	}
-}
-
-// fakeOp puts a shell script on PATH as the only op.
-func fakeOp(t *testing.T, script string) {
-	t.Helper()
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "op"), []byte("#!/bin/sh\n"+script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+"/usr/bin"+string(os.PathListSeparator)+"/bin")
-}
-
-func opSettings(url string) *config.Config {
-	cfg := settings(url)
-	cfg.APIKeySource, cfg.APIKeyRef, cfg.APIKey = "op", "op://vault/item/field", ""
-	return cfg
-}
-
-func TestOpKey(t *testing.T) {
-	srv := serve(t, controllerFake)
-	fakeOp(t, `[ "$*" = "read op://vault/item/field" ] && echo `+key+"\n")
-	cfg := opSettings(srv.URL)
-	if _, _, err := get(t.Context(), cfg, list); err != nil {
-		t.Fatal(err)
-	}
-	// The run redacts what cfg holds.
-	if string(cfg.APIKey) != key {
-		t.Error("cfg does not hold the key")
-	}
-}
-
-func TestOpFails(t *testing.T) {
-	for name, tt := range map[string]struct{ script, want string }{
-		"refused": {"echo printed-secret; echo \"$2 printed-secret\" >&2; exit 1\n", "exit status 1"},
-		"empty":   {"echo\n", "returned nothing"},
-		"hang":    {"sleep 10\n", "deadline exceeded"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			fakeOp(t, tt.script)
-			ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
-			defer cancel()
-			start := time.Now()
-			_, _, err := New(ctx, opSettings("http://127.0.0.1:1"))
-			if err == nil || !strings.Contains(err.Error(), tt.want) {
-				t.Fatal(err)
-			}
-			if strings.Contains(err.Error(), "printed-secret") || strings.Contains(err.Error(), "op://") {
-				t.Error("leaks:", err)
-			}
-			if time.Since(start) > 5*time.Second {
-				t.Error("op outlived the context")
-			}
-		})
-	}
-	t.Run("missing", func(t *testing.T) {
-		t.Setenv("PATH", t.TempDir())
-		_, _, err := New(t.Context(), opSettings("http://127.0.0.1:1"))
-		if err == nil || !strings.Contains(err.Error(), "1Password is unavailable") {
-			t.Error(err)
-		}
-	})
 }
 
 // The classic dialect logs in with a password, which is the SDK's one POST.
@@ -252,10 +191,9 @@ func TestPasswordLogin(t *testing.T) {
 			w.WriteHeader(http.StatusNotFound)
 		}
 	})
-	fakeOp(t, "echo "+password+"\n")
-	cfg := &config.Config{
+	cfg := config.Config{
 		ControllerURL: srv.URL, Dialect: "classic", VerifyTLS: true,
-		Username: "reader", PasswordSource: "op", PasswordRef: "op://vault/item/field",
+		Username: "reader", PasswordSource: "env", Password: password,
 	}
 	if _, _, err := get(t.Context(), cfg, list); err != nil {
 		t.Fatal(err)

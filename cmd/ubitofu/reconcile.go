@@ -21,7 +21,7 @@ import (
 )
 
 // connector makes the controller client, and says which of its errors is a 404.
-type connector func(context.Context, *config.Config) (controller.Doer, func(error) bool, error)
+type connector func(context.Context, config.Config) (controller.Doer, func(error) bool, error)
 
 // shell runs the commands.
 type shell struct{ connect connector }
@@ -43,7 +43,7 @@ func (s shell) run(ctx context.Context, cfg config.Config, opts options, command
 	}
 	say := func(err error) { fmt.Fprintln(os.Stderr, "ubitofu:", err) }
 	rep := report.Report{Command: command, DryRun: opts.dryRun}
-	api, notFound, err := s.connect(ctx, &cfg)
+	api, notFound, err := s.connect(ctx, cfg)
 	if err != nil {
 		rep.Err = err
 	} else {

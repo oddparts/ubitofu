@@ -15,7 +15,7 @@ import (
 	"testing"
 )
 
-// The command as built, against a controller over HTTP and a fake tofu and op.
+// The command as built, against a controller over HTTP and a fake tofu.
 func TestCommandAgainstController(t *testing.T) {
 	const key = "synthetic-command-key"
 	// listAll answers every collection with nothing in it.
@@ -81,7 +81,6 @@ func TestCommandAgainstController(t *testing.T) {
 			for name, text := range map[string]string{
 				"tofu": "#!/bin/sh\ncase \"$1\" in\nproviders) echo '{\"format_version\":\"1.0\"}' ;;\n" +
 					"show) echo '{\"format_version\":\"1.2\"}' ;;\nesac\n",
-				"op": "#!/bin/sh\necho " + key + "\n",
 			} {
 				if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o700); err != nil {
 					t.Fatal(err)
@@ -90,7 +89,7 @@ func TestCommandAgainstController(t *testing.T) {
 			module := t.TempDir()
 			config := filepath.Join(dir, "controller.toml")
 			if err := os.WriteFile(config, fmt.Appendf(nil,
-				"controller_url = %q\nsite = \"default\"\nworkdir = %q\napi_key_source = \"op\"\napi_key_ref = \"op://v/i/f\"\n",
+				"controller_url = %q\nsite = \"default\"\nworkdir = %q\napi_key_source = \"env\"\napi_key_ref = \"UBITOFU_CMD_KEY\"\n",
 				url, module), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -99,7 +98,7 @@ func TestCommandAgainstController(t *testing.T) {
 				timeout = "1s"
 			}
 			cmd := command(t, "", "reconcile", "--config", config, "--format", "json", "--timeout", timeout)
-			cmd.Env = append(cmd.Env, "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			cmd.Env = append(cmd.Env, "UBITOFU_CMD_KEY="+key, "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 			out, err := cmd.CombinedOutput()
 			if code := exitCode(t, err); code != tt.code || !strings.Contains(string(out), tt.want) {
 				t.Errorf("exit %d, output %s", code, out)

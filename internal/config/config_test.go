@@ -71,10 +71,6 @@ func TestLoad(t *testing.T) {
 			"ca bundle", base + apiKey + "verify_tls = true\nca_bundle = \"" + bundle + "\"\n",
 			with(func(c *Config) { c.CABundle = bundle }),
 		},
-		{
-			"op is not read at load", base + "api_key_source = \"op\"\napi_key_ref = \"op://vault/item/key\"\n",
-			with(func(c *Config) { c.APIKeySource, c.APIKeyRef, c.APIKey = "op", "op://vault/item/key", "" }),
-		},
 		{"classic", base + classic, with(func(c *Config) {
 			c.APIKeySource, c.APIKeyRef, c.APIKey = "", "", ""
 			c.Dialect, c.Username, c.PasswordSource, c.PasswordRef, c.Password = "classic", "admin", "env", "UNIFI_PASSWORD", canary
@@ -129,7 +125,9 @@ func TestLoadErrors(t *testing.T) {
 		{"url with only a port", "controller_url = \"https://:8443\"\nsite = \"x\"\n", "no path or query"},
 		{"no site", "controller_url = \"https://c\"\n", "site is required"},
 		{"dialect", base + "dialect = \"" + canary + "\"\n", `dialect must be "unifi-os" or "classic"`},
-		{"no source", base, `api_key_source must be "env" or "op"`},
+		{"no source", base, `api_key_source must be "env"`},
+		{"op api key", base + "api_key_source = \"op\"\napi_key_ref = \"op://vault/item/key\"\n", `api_key_source = "op" is no longer supported; use "env"`},
+		{"op password", base + "dialect = \"classic\"\nusername = \"a\"\npassword_source = \"op\"\npassword_ref = \"op://vault/item/pw\"\n", `password_source = "op" is no longer supported; use "env"`},
 		{"no ref", base + "api_key_source = \"env\"\n", "api_key_ref is required"},
 		{"unset variable", base + "api_key_source = \"env\"\napi_key_ref = \"MISSING\"\n", "environment variable MISSING is unset"},
 		{"secret pasted as ref", base + "api_key_source = \"env\"\napi_key_ref = \"" + canary + "\"\n", "named by api_key_ref is unset"},
@@ -172,20 +170,6 @@ func TestSecretDoesNotPrint(t *testing.T) {
 		if strings.Contains(out, canary) || strings.Contains(out, fmt.Sprintf("%x", canary)) {
 			t.Errorf("secret printed: %s", out)
 		}
-	}
-}
-
-// Config files of earlier releases must keep working.
-func TestOpVaultIsIgnored(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "ubitofu.toml")
-	text := "controller_url = \"https://c\"\nsite = \"x\"\napi_key_source = \"op\"\n" +
-		"api_key_ref = \"op://ExampleVault/item/field\"\nop_vault = \"ExampleVault\"\nworkdir = \".\"\n"
-	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	c, err := Load(path, os.LookupEnv)
-	if err != nil || c.APIKeyRef != "op://ExampleVault/item/field" {
-		t.Fatalf("%q, %v", c.APIKeyRef, err)
 	}
 }
 

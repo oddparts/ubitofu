@@ -32,17 +32,16 @@ type Config struct {
 	Site           string
 	Workdir        string // absolute
 	Dialect        string // "unifi-os" or "classic"
-	APIKeySource   string // "env" or "op"
+	APIKeySource   string // "env"
 	APIKeyRef      string
 	Username       string
-	PasswordSource string // "env" or "op"
+	PasswordSource string // "env"
 	PasswordRef    string
 	VerifyTLS      bool
 	CABundle       string
 	DeletionLimit  int    // 0 leaves the default
 	TofuBinary     string // "tofu" when empty
 
-	// Set only when the matching source is "env"; an "op" ref is read at use.
 	APIKey   Secret
 	Password Secret
 }
@@ -130,9 +129,6 @@ func (c *Config) parse(path string, src []byte) error {
 		return cmp.Compare(a.SrcRange.Start.Byte, b.SrcRange.Start.Byte)
 	})
 	for _, attr := range attrs {
-		if attr.Name == "op_vault" {
-			continue // earlier releases required it beside an "op" source; nothing reads it now
-		}
 		at := fmt.Sprintf("%s:%d", path, attr.SrcRange.Start.Line)
 		dst, known := keys[attr.Name]
 		if !known {
@@ -274,14 +270,14 @@ func (c Config) Redact(text string) string {
 var ErrUnset = errors.New("is unset or empty")
 
 func credential(name, source, ref string, dst *Secret, lookupEnv func(string) (string, bool)) error {
-	if source != "env" && source != "op" {
-		return fmt.Errorf(`%s_source must be "env" or "op"`, name)
+	if source == "op" {
+		return fmt.Errorf(`%s_source = "op" is no longer supported; use "env" and supply the secret externally (for example, with op run)`, name)
+	}
+	if source != "env" {
+		return fmt.Errorf(`%s_source must be "env"`, name)
 	}
 	if ref == "" {
 		return fmt.Errorf("%s_ref is required", name)
-	}
-	if source == "op" {
-		return nil
 	}
 	value, _ := lookupEnv(ref)
 	if value == "" {

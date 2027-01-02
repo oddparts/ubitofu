@@ -49,10 +49,10 @@ func TestInit(t *testing.T) {
 		},
 		{
 			name:     "classic",
-			args:     "--url https://unifi.example:8443 --username admin --insecure --password-ref op://v/i/f",
-			variable: "",
-			toml:     []string{`dialect         = "classic"`, `password_source = "op"`, "verify_tls      = false"},
-			module:   []string{"allow_insecure = true", `UNIFI_PASSWORD="op://v/i/f" op run`},
+			args:     "--url https://unifi.example:8443 --username admin --insecure --password-ref CUSTOM_PASS",
+			variable: "CUSTOM_PASS",
+			toml:     []string{`dialect         = "classic"`, `password_source = "env"`, `password_ref    = "CUSTOM_PASS"`, "verify_tls      = false"},
+			module:   []string{"allow_insecure = true", "# The provider reads UNIFI_USERNAME and UNIFI_PASSWORD from the environment.", "# ubitofu.toml reads CUSTOM_PASS"},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -95,6 +95,7 @@ func TestInitRefuses(t *testing.T) {
 		{name: "password in URL", args: "--url https://a:" + pasted + "@unifi.example", want: "must not contain"},
 		{name: "URL with a path", args: "--url https://unifi.example/network", want: "with no path"},
 		{name: "secret as reference", args: "--url https://u.example --api-key-ref " + pasted, want: "never the secret itself"},
+		{name: "op reference", args: "--url https://u.example --api-key-ref op://v/i/f", want: "never the secret itself"},
 		{name: "two logins", args: "--url https://u.example --username a --api-key-ref K", want: "two ways"},
 		{name: "password without user", args: "--url https://u.example --password-ref P", want: "needs --username"},
 		{name: "report flag", args: "--url https://u.example --format json", want: "not defined"},

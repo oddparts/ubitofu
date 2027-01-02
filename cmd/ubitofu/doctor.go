@@ -299,7 +299,7 @@ func (c *checkup) controller(ctx context.Context, path string, connect connector
 	if c.cfg.Dialect == "classic" {
 		credential = "check username and password_ref in " + path + "; the account must be a local one without 2FA"
 	}
-	api, notFound, err := connect(ctx, &c.cfg)
+	api, notFound, err := connect(ctx, c.cfg)
 	var sites []string
 	if err == nil {
 		sites, err = listSites(ctx, api)
