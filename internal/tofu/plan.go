@@ -23,6 +23,7 @@ type Plan struct {
 	// What code may read besides resources: root data sources by address and
 	// root variables by name. Sensitive ones are secret.
 	Data, Variables map[string]value.Value
+	Config          []byte // canonical JSON of configuration, when present
 }
 
 // Change is one object as last applied, as the code wants it and as it is now.
@@ -100,14 +101,19 @@ func decodePlan(data []byte, schema Schema) (Plan, []string, error) {
 	}
 	// A sensitive input can reach tofu from a .tfvars file, not the environment.
 	plan.Variables = map[string]value.Value{}
-	if doc.Config != nil && doc.Config.RootModule != nil {
-		for name, variable := range doc.Config.RootModule.Variables {
-			if given, ok := doc.Variables[name]; ok {
-				var m masks
-				if variable.Sensitive {
-					m = masks{everything}
+	if doc.Config != nil {
+		if plan.Config, err = json.Marshal(doc.Config); err != nil {
+			return Plan{}, nil, errPlanJSON
+		}
+		if doc.Config.RootModule != nil {
+			for name, variable := range doc.Config.RootModule.Variables {
+				if given, ok := doc.Variables[name]; ok {
+					var m masks
+					if variable.Sensitive {
+						m = masks{everything}
+					}
+					plan.Variables[name] = d.side(given.Value, m, nil)
 				}
-				plan.Variables[name] = d.side(given.Value, m, nil)
 			}
 		}
 	}

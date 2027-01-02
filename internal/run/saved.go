@@ -4,14 +4,9 @@
 package run
 
 import (
-	"archive/zip"
 	"bytes"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -104,61 +99,14 @@ func planned(at cty.Path, a, b value.Value, clock bool, visit func(at cty.Path))
 	}
 }
 
-// sameCode refuses a plan file made from other configuration files than the ones
-// in dir. A plan file is a zip archive that holds a copy of them.
-func sameCode(file, dir string) error {
-	archive, err := zip.OpenReader(file)
-	if err != nil {
-		return fmt.Errorf("the saved plan does not say which code it was made from: %w", err)
-	}
-	defer func() { _ = archive.Close() }()
-	planned := map[string][]byte{}
-	for _, f := range archive.File {
-		name, ok := strings.CutPrefix(f.Name, "tfconfig/")
-		if !ok {
-			continue
-		}
-		r, err := f.Open()
-		if err != nil {
-			return fmt.Errorf("read the saved plan: %w", err)
-		}
-		planned[name], err = io.ReadAll(r)
-		if err = errors.Join(err, r.Close()); err != nil {
-			return fmt.Errorf("read the saved plan: %w", err)
-		}
-	}
-	var modules []struct{ Key, Dir string }
-	if json.Unmarshal(planned["modules.json"], &modules) != nil || len(modules) == 0 {
+// sameCode refuses a saved plan whose configuration differs from the current
+// plan's configuration.
+func sameCode(saved, now tofu.Plan) error {
+	if len(saved.Config) == 0 {
 		return errors.New("the saved plan does not say which code it was made from")
 	}
-	delete(planned, "modules.json")
-	now := map[string][]byte{}
-	for _, module := range modules {
-		files, err := moduleFiles(dir, module.Dir)
-		if err != nil {
-			return err
-		}
-		for name, source := range files {
-			now["m-"+module.Key+"/"+name] = source
-		}
-	}
-	if !maps.EqualFunc(planned, now, bytes.Equal) {
+	if !bytes.Equal(saved.Config, now.Config) {
 		return errors.New("the saved plan was made from other code than this; make a new plan")
 	}
 	return nil
-}
-
-func moduleFiles(root, dir string) (map[string][]byte, error) {
-	if !filepath.IsAbs(dir) {
-		dir = filepath.Join(root, dir)
-	}
-	m, err := module.Load(dir)
-	if err != nil {
-		return nil, err
-	}
-	out := map[string][]byte{}
-	for _, f := range m.Files {
-		out[f.Name] = f.Source
-	}
-	return out, nil
 }

@@ -4,8 +4,6 @@
 package run
 
 import (
-	"archive/zip"
-	"bytes"
 	"os"
 	"path/filepath"
 	"slices"
@@ -139,41 +137,32 @@ func TestATimeInASavedPlan(t *testing.T) {
 }
 
 func TestASavedPlanIsOfThisCode(t *testing.T) {
-	const modules = `[{"Key":"","Dir":"."},{"Key":"a.b","Dir":"child"}]`
+	now := tofu.Plan{Config: []byte(`{"root_module":{"resources":[{"address":"a.b"}]}}`)}
 	for name, tt := range map[string]struct {
-		snapshot map[string]string
-		want     string
+		saved tofu.Plan
+		want  string
 	}{
-		"the same":      {map[string]string{"modules.json": modules, "m-/main.tf": "a = 1\n", "m-a.b/x.tf": "b = 1\n"}, ""},
-		"another child": {map[string]string{"modules.json": modules, "m-/main.tf": "a = 1\n", "m-a.b/x.tf": "b = 2\n"}, "other code"},
-		"a file less":   {map[string]string{"modules.json": modules, "m-a.b/x.tf": "b = 1\n"}, "other code"},
-		"a file more":   {map[string]string{"modules.json": modules, "m-/main.tf": "a = 1\n", "m-/y.tf": "", "m-a.b/x.tf": "b = 1\n"}, "other code"},
-		"no copy":       {nil, "does not say"},
+		"the same":      {tofu.Plan{Config: []byte(`{"root_module":{"resources":[{"address":"a.b"}]}}`)}, ""},
+		"another child": {tofu.Plan{Config: []byte(`{"root_module":{"resources":[{"address":"a.c"}]}}`)}, "other code"},
+		"missing":       {tofu.Plan{}, "does not say"},
 	} {
-		dir := t.TempDir()
-		put(t, dir, "main.tf", "a = 1\n")
-		put(t, dir, "child/x.tf", "b = 1\n")
-		var plan bytes.Buffer
-		archive := zip.NewWriter(&plan)
-		for file, source := range tt.snapshot {
-			w, err := archive.Create("tfconfig/" + file)
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, _ = w.Write([]byte(source))
-		}
-		if err := archive.Close(); err != nil {
-			t.Fatal(err)
-		}
-		put(t, dir, "saved", plan.String())
-		err := sameCode(filepath.Join(dir, "saved"), dir)
+		err := sameCode(tt.saved, now)
 		if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	dir := t.TempDir()
-	put(t, dir, "saved", "encrypted")
-	if err := sameCode(filepath.Join(dir, "saved"), dir); err == nil {
+
+	s := newSite(t, map[string]string{"main.tf": "resource \"unifi_firewall_group\" \"lab\" {\n  name = \"lab\"\n}\n"})
+	opts := s.options()
+	r, err := tofu.Open(s.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	r.Binary, r.Env = opts.TofuBinary, opts.TofuEnv
+	corrupt := filepath.Join(t.TempDir(), "saved")
+	put(t, filepath.Dir(corrupt), filepath.Base(corrupt), "encrypted")
+	if _, err := r.Saved(t.Context(), nil, corrupt); err == nil {
 		t.Error("a plan file that cannot be read passed")
 	}
 }

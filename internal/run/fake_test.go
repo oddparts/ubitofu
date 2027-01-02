@@ -4,8 +4,6 @@
 package run
 
 import (
-	"archive/zip"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -116,15 +114,11 @@ func fakeTofu(path string, args []string) int {
 	case "plan":
 		return w.planTo(path, args)
 	case "show":
-		file, err := zip.OpenReader(args[len(args)-1])
+		plan, err := os.ReadFile(args[len(args)-1])
 		if err != nil {
 			return 9
 		}
-		plan, err := file.Open("tfplan")
-		if err != nil {
-			return 9
-		}
-		_, _ = io.Copy(os.Stdout, plan)
+		_, _ = os.Stdout.Write(plan)
 	}
 	return 0
 }
@@ -167,33 +161,9 @@ func (w world) planTo(path string, args []string) int {
 	return 0
 }
 
-// planFile is laid out as OpenTofu does, but with the plan as JSON.
+// planFile serializes the fake plan directly as JSON.
 func planFile(plan object) ([]byte, error) {
-	m, err := module.Load(".")
-	if err != nil {
-		return nil, err
-	}
-	data, err := json.Marshal(plan)
-	if err != nil {
-		return nil, err
-	}
-	entries := map[string][]byte{"tfplan": data, "tfconfig/modules.json": []byte(`[{"Key":"","Dir":"."}]`)}
-	for _, f := range m.Files {
-		entries["tfconfig/m-/"+f.Name] = f.Source
-	}
-	var out bytes.Buffer
-	archive := zip.NewWriter(&out)
-	for name, source := range entries {
-		w, err := archive.Create(name)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := w.Write(source); err != nil {
-			return nil, err
-		}
-	}
-	err = archive.Close()
-	return out.Bytes(), err
+	return json.Marshal(plan)
 }
 
 // plan is what a refreshed plan of the module in this directory would show.
@@ -444,10 +414,34 @@ func (w world) plan(generates bool) (object, error) {
 	for name, v := range w.Variables {
 		given[name], declared[name] = object{"value": v.Value}, object{"sensitive": v.Sensitive}
 	}
+	configResources := make([]object, 0, len(m.Resources))
+	for _, address := range slices.Sorted(maps.Keys(m.Resources)) {
+		r := m.Resources[address]
+		if r.Block == nil {
+			continue
+		}
+		typ, name, _ := strings.Cut(address, ".")
+		exprs := object{}
+		for attr, a := range r.Block.Body.Attributes {
+			src := strings.TrimSpace(string(a.Expr.Range().SliceBytes(r.File.Source)))
+			switch {
+			case len(a.Expr.Variables()) > 0:
+				exprs[attr] = object{"references": []string{src}}
+			case src == "null":
+				exprs[attr] = object{}
+			default:
+				exprs[attr] = object{"constant_value": src}
+			}
+		}
+		configResources = append(configResources, object{
+			"address": address, "mode": "managed", "type": typ, "name": name, "expressions": exprs,
+		})
+	}
 	return object{
 		"format_version": "1.2", "resource_changes": changes, "resource_drift": drift,
-		"prior_state": object{"format_version": "1.0", "values": object{"root_module": object{"resources": sources}}},
-		"variables":   given, "configuration": object{"root_module": object{"variables": declared}},
+		"prior_state":   object{"format_version": "1.0", "values": object{"root_module": object{"resources": sources}}},
+		"variables":     given,
+		"configuration": object{"root_module": object{"resources": configResources, "variables": declared}},
 	}, nil
 }
 

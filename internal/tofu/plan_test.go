@@ -4,6 +4,7 @@
 package tofu
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -274,5 +275,29 @@ func TestWhatCodeCanRead(t *testing.T) {
 	}
 	if len(secrets) != 2 {
 		t.Errorf("secrets to cut from errors: %d", len(secrets))
+	}
+	if len(plan.Config) == 0 {
+		t.Error("expected canonical configuration JSON")
+	}
+}
+
+func TestPlanConfigCanonical(t *testing.T) {
+	a, _, err := decodePlan([]byte(`{"format_version":"1.2","configuration":{"root_module":{"variables":{"b":{"sensitive":true},"a":{}}}}}`), Schema{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _, err := decodePlan([]byte(`{"format_version":"1.2","configuration":{"root_module":{"variables":{"a":{},"b":{"sensitive":true}}}}}`), Schema{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a.Config) == 0 || !bytes.Equal(a.Config, b.Config) {
+		t.Errorf("config not canonical: %s vs %s", a.Config, b.Config)
+	}
+	empty, _, err := decodePlan([]byte(`{"format_version":"1.2"}`), Schema{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(empty.Config) != 0 {
+		t.Errorf("expected empty config, got %s", empty.Config)
 	}
 }
