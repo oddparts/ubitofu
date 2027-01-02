@@ -1,5 +1,5 @@
 # Package metadata for the platform wheels ci/go_release.py wraps around the
-# compiled Go binaries, and the release version ci/release.py tags.
+# compiled Go binaries.
 [project]
 name = "ubitofu"
 version = "0.13.0"

@@ -12,7 +12,6 @@ test -z "$(gofmt -l .)"
 go vet ./...
 go test -race ./...
 (cd livetest && go test -c -o /dev/null .)
-uv run ci/release.py verify
 uv run --with pytest --with pyyaml pytest -q ci
 git diff --check
 ```
@@ -63,8 +62,6 @@ rewritten each time. A failing night changes nothing.
 
 To cut a release, bump `version` in `pyproject.toml`, move the `Unreleased`
 section of `CHANGELOG.md` into the new version heading, and merge to `main`.
-Dispatch `go-live` with its default inputs on `main` at that commit, then run
-the `cut release` workflow on `main`. It tags that commit once `ci / go`,
-`ci / gitleaks`, and the full `go-live` run have passed. The GitHub mirror's
-`release` workflow builds the static binaries and platform wheels with
+Tag `vX.Y.Z` on `main` and push the tag; the GitHub mirror's `release`
+workflow (`release.yml`) builds the static binaries and platform wheels with
 `ci/go_release.py` and publishes them to PyPI and GitHub Releases.
