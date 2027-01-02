@@ -272,9 +272,7 @@ type document struct {
 		Blocked bool   `json:"blocked"`
 		Summary string `json:"summary"`
 		Items   []item `json:"items"`
-		// Always empty, for scripts that expect the field.
-		InputDigests []string `json:"input_digests"`
-		Payload      struct {
+		Payload struct {
 			ChangedPaths []string `json:"changed_paths"`
 		} `json:"payload"`
 	} `json:"outcome"`
@@ -333,7 +331,6 @@ func (r Report) JSON() ([]byte, error) {
 			d.Outcome.Items[i].Source = &d.Outcome.Items[i].File
 		}
 	}
-	d.Outcome.InputDigests = []string{}
 	d.Outcome.Payload.ChangedPaths = append([]string{}, r.ChangedPaths...)
 	slices.Sort(d.Outcome.Payload.ChangedPaths)
 	d.NotCovered = r.findings()

@@ -7,7 +7,6 @@
   "blocked": false,
   "summary": "The run failed.",
   "items": [],
-  "input_digests": [],
   "payload": {
    "changed_paths": []
   }
