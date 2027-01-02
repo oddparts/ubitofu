@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"oddparts.dev/ubitofu/internal/compat"
 	"oddparts.dev/ubitofu/internal/config"
 	"oddparts.dev/ubitofu/internal/controller"
 	"oddparts.dev/ubitofu/internal/report"
@@ -48,13 +47,6 @@ func (s shell) run(ctx context.Context, cfg config.Config, opts options, command
 	if err != nil {
 		rep.Err = err
 	} else {
-		version, untested := compat.Controller(ctx, api, cfg.Site)
-		if version != "" {
-			fmt.Fprintln(os.Stderr, "ubitofu: the controller runs UniFi Network", version)
-		}
-		if untested != nil {
-			say(errors.New("warning: " + cfg.Redact(untested.Error())))
-		}
 		rep = do(ctx, reconciler.Options{
 			Config: cfg, Controller: api, NotFound: notFound,
 			TofuBinary: cmp.Or(opts.tofuBinary, cfg.TofuBinary),

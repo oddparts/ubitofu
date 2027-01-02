@@ -126,7 +126,8 @@ ubitofu reconcile [--dry-run [--plan FILE]] [--detailed-exitcode] [--allow-delet
 ```
 
 `ubitofu COMMAND --help` lists the flags. `--format json` gives a report for
-scripts, and `--output FILE` writes the report to a file.
+scripts, `--output FILE` writes the report to a file, and `--tofu-binary`
+overrides `tofu_binary` for one run.
 
 | Exit code | Meaning |
 | ---: | --- |
@@ -149,6 +150,7 @@ it, or name it with `--config`.
 | `dialect`, `username`, `password_source`, `password_ref` | For a standalone controller, which has no API keys: `"classic"` and a login |
 | `verify_tls`, `ca_bundle` | Turn off certificate checks, or name the CA file to trust |
 | `workdir` | The OpenTofu module, if it is not in the current directory |
+| `tofu_binary` | OpenTofu or Terraform binary to run (default `"tofu"`) |
 | `deletion_limit` | How many deletions in one run need your word |
 
 The provider does not read this file. `init` leaves a comment in `providers.tf`
@@ -158,9 +160,6 @@ that says which variables it needs.
 
 ubitofu works with the [oddparts/unifi provider][provider] and says which
 version it wants when yours is too old.
-[This table](https://oddparts.dev/unifi#compatibility) lists the UniFi Network
-and provider versions each release is tested with. ubitofu warns when your
-controller runs another one.
 
 ## Coding agents
 

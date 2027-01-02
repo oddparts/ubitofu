@@ -4,13 +4,13 @@
 package livetest
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"oddparts.dev/unifi-containers/testkit"
@@ -18,22 +18,30 @@ import (
 
 const providerSource = "registry.terraform.io/oddparts/unifi"
 
-// line is one controller release the tests run against, in the image that
-// internal/compat/compat.json names for it.
+// line is one controller release the tests run against.
 type line struct {
-	opts testkit.Options
+	image string
+	opts  testkit.Options
 }
 
 var lines = map[string]line{
 	// The standalone controller: classic login, and the only one with a simple view-only account.
-	"10": {testkit.Options{
-		// The demo fleet never informs, and its gateway would take the site's only slot.
-		Env: map[string]string{"UNIFI_STDOUT": "true", "TZ": "Etc/UTC", "DEMO_NUM_UAP": "0", "DEMO_NUM_UGW": "0", "DEMO_NUM_USW": "0"},
-	}},
+	"10": {
+		// renovate: datasource=docker
+		image: "ghcr.io/oddparts/unifi-network:10.6.111-sim@sha256:6aa8dacc2ee2c95a3873cd1fed19c36292ba9ee1a15316e6300832e1fbdbba1f",
+		opts: testkit.Options{
+			// The demo fleet never informs, and its gateway would take the site's only slot.
+			Env: map[string]string{"UNIFI_STDOUT": "true", "TZ": "Etc/UTC", "DEMO_NUM_UAP": "0", "DEMO_NUM_UGW": "0", "DEMO_NUM_USW": "0"},
+		},
+	},
 	// Network 11 runs only on UniFi OS: API key.
-	"11": {testkit.Options{
-		Env: map[string]string{"container": "docker"},
-	}},
+	"11": {
+		// renovate: datasource=docker
+		image: "ghcr.io/oddparts/unifi-os-server:11.1.69-uos6.0.24-seeded@sha256:2c9d649b0f7567b78502a6fd862f19c80c66aaf8b70cbbd958b17f71232b9822",
+		opts: testkit.Options{
+			Env: map[string]string{"container": "docker"},
+		},
+	},
 }
 
 var (
@@ -63,25 +71,13 @@ func setup(m *testing.M) (int, error) {
 	if !ok {
 		return 0, errors.New(`UNIFI_LIVE_LINE must be "10" or "11"`)
 	}
-	images, err := os.ReadFile("../internal/compat/compat.json")
+	// UNIFI_LIVE_IMAGE is an image to test instead, such as an early release built locally.
+	l.opts.Image = envOr("UNIFI_LIVE_IMAGE", l.image)
+	var err error
+	pinnedVersion, err = pinnedProviderVersion("../go.mod")
 	if err != nil {
 		return 0, err
 	}
-	var tested struct {
-		Controllers map[string]string
-		Provider    string
-	}
-	if err := json.Unmarshal(images, &tested); err != nil {
-		return 0, err
-	}
-	// UNIFI_LIVE_IMAGE is an image to test instead, such as an early release built locally.
-	if l.opts.Image = envOr("UNIFI_LIVE_IMAGE", tested.Controllers[lineName]); l.opts.Image == "" {
-		return 0, errors.New("compat.json has no image for line " + lineName)
-	}
-	if tested.Provider == "" {
-		return 0, errors.New("compat.json has no provider version")
-	}
-	pinnedVersion = tested.Provider
 	providerVersion = pinnedVersion
 	if err := checkoutDirs(); err != nil {
 		return 0, err
@@ -116,6 +112,20 @@ func setup(m *testing.M) (int, error) {
 		return 0, err
 	}
 	return m.Run(), nil
+}
+
+func pinnedProviderVersion(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && fields[0] == "oddparts.dev/terraform-provider-unifi" {
+			return strings.TrimPrefix(fields[1], "v"), nil
+		}
+	}
+	return "", errors.New("go.mod has no oddparts.dev/terraform-provider-unifi requirement")
 }
 
 func envOr(name, fallback string) string {

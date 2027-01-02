@@ -4,28 +4,33 @@
 package coverage
 
 import (
-	"encoding/json"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	tfjson "github.com/hashicorp/terraform-json"
+	"golang.org/x/mod/modfile"
 )
 
 func TestProviderVersionIsThePinnedOne(t *testing.T) {
-	data, err := os.ReadFile("../compat/compat.json")
+	data, err := os.ReadFile("../../go.mod")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var compat struct {
-		Provider string `json:"provider"`
-	}
-	if err := json.Unmarshal(data, &compat); err != nil {
+	mod, err := modfile.Parse("go.mod", data, nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if compat.Provider != ProviderVersion {
-		t.Errorf("compat.json provider is %s, want %s", compat.Provider, ProviderVersion)
+	for _, r := range mod.Require {
+		if r.Mod.Path == "oddparts.dev/terraform-provider-unifi" {
+			if got := strings.TrimPrefix(r.Mod.Version, "v"); got != ProviderVersion {
+				t.Errorf("go.mod provider is %s, want %s", got, ProviderVersion)
+			}
+			return
+		}
 	}
+	t.Fatal("go.mod has no oddparts.dev/terraform-provider-unifi requirement")
 }
 
 func TestProvidedFollowsTheInstalledSchema(t *testing.T) {

@@ -18,7 +18,7 @@ export UNIFI_HOST=${UNIFI_HOST:-127.0.0.1}
 trap 'docker compose -f trial/compose.yaml down -v >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
 
 if [ -n "${PROVIDER_BIN:-}" ]; then
-  version=$(sed -n 's/.*"provider": "\(.*\)".*/\1/p' internal/compat/compat.json)
+  version=$(awk '$1 == "oddparts.dev/terraform-provider-unifi" { sub(/^v/, "", $2); print $2; exit }' go.mod)
   dir=$work/mirror/registry.terraform.io/oddparts/unifi/$version/$(go env GOOS)_$(go env GOARCH)
   mkdir -p "$dir"
   cp "$PROVIDER_BIN" "$dir/terraform-provider-unifi_v$version"

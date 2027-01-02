@@ -54,10 +54,6 @@ commits, and every `tofu init` checks that it installed that build. The
 and every night for the main branches of all three. It reads the other two
 repositories from GitHub.
 
-A night that passed on every controller proposes `compat.json`, which lists the
-controller images and the versions of all three it tested. One pull request is
-rewritten each time. A failing night changes nothing.
-
 ## Releases
 
 To cut a release, bump `version` in `pyproject.toml`, move the `Unreleased`
